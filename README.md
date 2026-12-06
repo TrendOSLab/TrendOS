@@ -1,3 +1,5 @@
+中文 | [English](README_EN.md)
+
 # TrendOS · 本地自媒体全链路创作操作系统
 
 > **发现 · 判断 · 创作** —— 一套纯本地运行、免云端订阅、开箱即用的个人自媒体内容操作系统。
@@ -13,6 +15,13 @@
 
 ---
 
+## 📹 介绍视频
+
+[![TrendOS 介绍视频](docs/intro-poster.jpg)](docs/trendos-intro.mp4)
+
+[▶ 观看介绍视频（69 秒，中文旁白）](https://github.com/TrendOSLab/TrendOS/blob/main/docs/trendos-intro.mp4)
+
+---
 ## 这是什么？
 
 TrendOS 是给**一个人做自媒体**准备的工作台，不是又一个资讯聚合器。
