@@ -1,0 +1,9 @@
+{
+  "name": "TrendOS · 爆款中枢",
+  "short_name": "TrendOS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050810",
+  "theme_color": "#050810",
+  "orientation": "portrait"
+}

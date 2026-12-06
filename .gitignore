@@ -1,0 +1,38 @@
+# Python / Node environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+node_modules/
+
+# Secrets & local configs
+.env
+.env.local
+.omx/
+*.log
+.DS_Store
+
+# Personal runtime data (keep only public static JSON datasets in data/)
+data/xpulse.db
+data/xpulse.db-shm
+data/xpulse.db-wal
+data/media/
+data/output/
+data/chrome-profile/
+data/bgm/
+data/tunnel.log
+
+# Vendor runtime artifacts & private decrypted databases
+vendor/wechat-data-dashboard/assets/app/decrypted/
+vendor/wechat-data-dashboard/assets/app/sample/
+vendor/wechat-data-dashboard/assets/app/.wb_analyzer/
+vendor/wechat-data-dashboard/assets/app/config.json
+vendor/wechat-data-dashboard/assets/app/wa_*.log
+vendor/wechat-data-dashboard/assets/app/wa_instance.lock
+
+# OpenCLI runtime state
+data/.opencli/
+
+# Third-party skill kept out of the public release (linked in README instead)
+vendor/

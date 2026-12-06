@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="cloud" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#F4F6F9">
+<link rel="manifest" href="/static/manifest.json">
+<title>TrendOS · 发现 · 判断 · 创作</title>
+<link rel="stylesheet" href="/static/style.css?v=67">
+</head>
+<body class="holo">
+<div class="holo-orbs" aria-hidden="true"><i></i><i></i><i></i></div>
+<canvas id="holoFx" aria-hidden="true"></canvas>
+
+<!-- 移动端精简吸顶栏 -->
+<header id="mtop">
+  <button class="icon-btn" id="mMenu" aria-label="菜单">
+    <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <span class="mbrand">TrendOS</span>
+  <div class="row" style="gap:4px">
+    <button class="icon-btn" id="mCmdk" aria-label="搜索"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
+    <button class="btn sm primary" id="mImp">导入</button>
+  </div>
+</header>
+<div id="mMask" class="hidden"></div>
+
+<!-- 极致清晰左侧导航栏：数据中心 · 拆解中心 · 文案中心 · 发布与作战 -->
+<aside id="side">
+  <div class="side-top">
+    <div class="brand" id="brandHome" style="cursor:pointer">
+      <span class="brand-mark">T</span>
+      <div>
+        <div class="brand-name">TrendOS</div>
+        <div class="brand-sub">发现 · 判断 · 创作</div>
+      </div>
+    </div>
+    <div class="side-tools">
+      <button class="icon-btn" id="btnTheme" title="切换清爽云白 / 深色全息主题">
+        <svg viewBox="0 0 24 24" id="themeIcon"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      </button>
+      <button class="icon-btn" id="btnMobile" title="手机扫码访问 / 公网分享">
+        <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+      </button>
+    </div>
+  </div>
+  <button class="side-search" id="sideSearchBtn" title="全局搜索选题、提示词、收藏或粘链接 (⌘K)">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+    <span>搜索工作区…</span>
+    <kbd>⌘K</kbd>
+  </button>
+
+  <nav id="nav">
+    <div class="nav-grp">数据中心</div>
+    <a data-view="today" data-grp="today">
+      <svg viewBox="0 0 24 24"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/></svg>
+      <span>数据总览</span>
+    </a>
+    <a data-view="super" data-grp="super" class="active">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><circle cx="17.5" cy="17.5" r="3.5"/></svg>
+      <span>超爆选题</span><i id="n-super"></i>
+    </a>
+    <a data-view="deals" data-grp="deals">
+      <svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+      <span>羊毛与AI情报</span><i id="n-deals"></i>
+    </a>
+    <a data-view="analytics" data-grp="analytics">
+      <svg viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+      <span>账号数据</span>
+    </a>
+
+    <div class="nav-grp">拆解中心</div>
+    <a data-view="competitors" data-grp="competitors">
+      <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>跟踪大牛博主</span>
+    </a>
+    <a data-view="deconstruct" data-grp="deconstruct">
+      <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-2.2-5.9L4 10.7l6.1-1.9L12 3z"/></svg>
+      <span>超棒爆款拆解</span><em class="nav-new">新</em>
+    </a>
+
+    <div class="nav-grp">文案中心</div>
+    <a data-view="starred" data-grp="mytopics">
+      <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+      <span>我的选题</span><i id="n-starred"></i>
+    </a>
+    <a data-view="drafts" data-grp="studio">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+      <span>短视频与多平台</span><i id="n-drafts"></i>
+    </a>
+    <a data-view="wechat" data-grp="wechat">
+      <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+      <span>公众号文案</span><em class="nav-new">新</em>
+    </a>
+    <a data-view="cards" data-grp="visuals">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+      <span>贴图与AI生图</span>
+    </a>
+
+    <div class="nav-grp">发布中心</div>
+    <a data-view="review" data-grp="publish">
+      <svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M22 7l-6 5 6 5V7z"/></svg>
+      <span>视频矩阵与作战</span>
+    </a>
+
+    <div class="nav-grp">个人收藏</div>
+    <a data-view="bookmarks" data-grp="bookmarks">
+      <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      <span>个人收藏</span>
+    </a>
+  </nav>
+
+  <!-- 隐藏的兼容计数器节点 -->
+  <span class="hidden"><i id="n-today"></i><i id="n-feed"></i><i id="n-burst"></i><i id="n-hunt"></i><i id="n-review"></i><i id="n-products"></i><i id="n-visual"></i><button id="btnCmdk"></button><button id="btnImport"></button></span>
+
+  <div class="side-foot">
+    <div id="guardLine" class="foot-note hidden"></div>
+    <div class="harness-card" id="harnessCard" title="管理文字/生图后端号池、ChatGPT2API、人设记忆与系统设置">
+      <div class="hc-meta" id="hcRecent">最近创作 · 实时同步</div>
+      <div class="hc-main">
+        <span class="hc-spark">✦</span>
+        <div class="hc-txt">
+          <b>模型与设置</b>
+          <span id="statusDot">连接 Harness 模型</span>
+        </div>
+        <span class="hc-arr">›</span>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- 主工作区：顶部清晰面包屑 + 状态药丸 + 子功能导航 -->
+<div id="shellMain">
+  <div id="topNavStrip">
+    <div class="tn-left">
+      <button class="icon-btn" id="navBack" title="后退" disabled><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+      <button class="icon-btn" id="navFwd" title="前进" disabled><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
+      <div class="tn-crumb" id="topCrumb"><span data-gohome="1" style="cursor:pointer">工作空间</span><i>/</i><b>超爆选题</b></div>
+    </div>
+    <div class="row" style="gap:10px">
+      <button class="tn-search" id="topSearchBtn">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        <span>搜索选题、模板、提示词或粘链接…</span>
+        <kbd>⌘K</kbd>
+      </button>
+      <button class="btn sm" id="topThemeBtn" title="切换 6 套精选主题">🎨 主题</button>
+      <span class="top-engine-pill" id="topEnginePill" title="点击配置模型号池">✦ 本机 Codex</span>
+    </div>
+  </div>
+  <div id="subDeck" class="hidden"></div>
+  <main id="main"></main>
+</div>
+
+<!-- 移动端原生底部导航栏 -->
+<nav id="mbar">
+  <a data-mview="super" class="active"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>超爆选题</span></a>
+  <a data-mview="deals"><svg viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/></svg><span>羊毛</span></a>
+  <a data-mview="deconstruct"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-2.2-5.9L4 10.7l6.1-1.9L12 3z"/></svg><span>拆解</span></a>
+  <a data-mview="drafts"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg><span>文案</span></a>
+  <a id="mMore"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>更多</span></a>
+</nav>
+
+<div id="cmdk" class="hidden">
+  <div class="cmdk-box">
+    <div class="cmdk-head">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input type="text" id="cmdkIn" placeholder="搜索超爆选题、模板、提示词、素材，或粘贴任意链接拆解/写爆款…" autocomplete="off">
+      <kbd class="muted small">ESC</kbd>
+    </div>
+    <div class="cmdk-list" id="cmdkList"></div>
+  </div>
+</div>
+
+<div id="modal" class="hidden"><div class="modal-body" id="modalBody"></div></div>
+<div id="toast"></div>
+<script src="/static/app.js?v=68"></script></script></script></script></script></script></script></script>
+</body>
+</html>

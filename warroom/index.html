@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全球资讯作战台</title>
+<script src="d3.min.js"></script>
+<script src="topojson-client.min.js"></script>
+<script src="events.js" onerror="window.EVENTS_FAILED=true"></script>
+<style>
+  :root{
+    --bg:#03060c; --panel:#070e1b; --panel2:#0a1526; --line:#133049; --line2:#0d2236;
+    --txt:#cfeaf7; --dim:#5a7b92; --faint:#2b4960;
+    --cyan:#2ee6ff; --amber:#ffb020; --red:#ff3857; --green:#2ff0a0; --violet:#a78bfa; --pink:#ff4fd8;
+    --mono:"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:
+      radial-gradient(900px 500px at 50% 0%,rgba(46,230,255,.13),transparent 70%),
+      radial-gradient(700px 420px at 100% 100%,rgba(255,79,216,.08),transparent 70%),
+      radial-gradient(500px 350px at 0% 80%,rgba(47,240,160,.06),transparent 70%),
+      var(--bg);
+    color:var(--txt);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden;font-size:13px}
+  /* 电影级微弱 HUD 扫描线叠加层 */
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;
+    background:repeating-linear-gradient(0deg,rgba(46,230,255,.025) 0px,rgba(46,230,255,.025) 1px,transparent 1px,transparent 3px)}
+  .defcon{font-family:var(--mono);font-size:11px;padding:3px 9px;border:1px solid currentColor;letter-spacing:1px;display:inline-flex;align-items:center;gap:6px;box-shadow:0 0 12px currentColor}
+  .wclocks{display:flex;gap:12px;font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+  .wclocks b{color:#bfeaff;font-weight:500;margin-left:3px}
+  .hud-btn{font-family:var(--mono);font-size:10.5px;background:rgba(46,230,255,.08);color:var(--cyan);border:1px solid rgba(46,230,255,.35);padding:3px 9px;cursor:pointer;transition:all .15s}
+  .hud-btn:hover,.hud-btn.on{background:var(--cyan);color:#03060c;box-shadow:0 0 12px rgba(46,230,255,.45)}
+  .globe-halo{fill:none;stroke:rgba(46,230,255,.48);stroke-width:1.6;filter:drop-shadow(0 0 10px rgba(46,230,255,.55))}
+  .map-hint{position:absolute;left:8px;bottom:6px;font-family:var(--mono);font-size:9.5px;color:rgba(191,234,255,.55);pointer-events:none}
+  .app{height:100vh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:8px;padding:10px 12px;overflow:hidden}
+
+  /* ---------- 通用面板 ---------- */
+  .panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);position:relative;
+         display:flex;flex-direction:column;min-height:0;min-width:0}
+  .panel::before,.panel::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--cyan);pointer-events:none}
+  .panel::before{left:-1px;top:-1px;border-right:0;border-bottom:0}
+  .panel::after{right:-1px;bottom:-1px;border-left:0;border-top:0}
+  .ph{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1px solid var(--line2);flex:0 0 auto}
+  .ph .bar{width:3px;height:14px;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+  .ph h3{font-size:12px;letter-spacing:2px;color:#e6fbff;font-weight:600}
+  .ph em{font-style:normal;font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:1px;margin-left:auto}
+  .pb{padding:8px 10px;min-height:0;flex:1;overflow:auto}
+  .pb::-webkit-scrollbar{width:4px}.pb::-webkit-scrollbar-thumb{background:var(--line)}
+
+  /* ---------- 顶栏 ---------- */
+  header{display:flex;align-items:center;gap:16px;background:linear-gradient(90deg,#071426,#0a1a30 50%,#071426);
+         border:1px solid var(--line);padding:8px 16px;position:relative;overflow:hidden}
+  header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+         background:linear-gradient(90deg,transparent,var(--cyan),var(--pink),transparent);background-size:200% 100%;animation:sweep 5s linear infinite}
+  @keyframes sweep{to{background-position:200% 0}}
+  .brand{font-size:22px;font-weight:700;letter-spacing:8px;color:#f2fdff;text-shadow:0 0 18px rgba(46,230,255,.45);white-space:nowrap}
+  .brand small{display:block;font-size:9px;letter-spacing:4px;color:var(--dim);font-weight:400;margin-top:2px;font-family:var(--mono)}
+  .live{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--green);border:1px solid rgba(47,240,160,.35);padding:3px 8px}
+  .dot{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;animation:blink 1.4s infinite}
+  @keyframes blink{50%{opacity:.2}}
+  .stat{font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .stat b{color:var(--cyan);font-weight:500}
+  .hdr-r{margin-left:auto;display:flex;align-items:center;gap:14px}
+  .clock{font-family:var(--mono);font-size:24px;color:var(--cyan);text-shadow:0 0 14px rgba(46,230,255,.5);font-variant-numeric:tabular-nums}
+  .clock small{font-size:12px;color:var(--dim);margin-left:6px}
+
+  /* ---------- KPI ---------- */
+  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .kpi{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);padding:8px 12px;position:relative;overflow:hidden}
+  .kpi::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--c)}
+  .kpi .k{font-size:11px;color:var(--dim);letter-spacing:1px}
+  .kpi .v{font-family:var(--mono);font-size:28px;color:#fff;margin-top:2px;font-variant-numeric:tabular-nums;text-shadow:0 0 12px var(--c)}
+  .kpi .d{font-family:var(--mono);font-size:10px;color:var(--c);opacity:.85}
+
+  /* ---------- 主体三列 ---------- */
+  .main{display:grid;grid-template-columns:clamp(300px,22vw,440px) minmax(0,1fr) clamp(300px,23vw,460px);gap:8px;min-height:0;height:100%}
+  .col{display:grid;gap:8px;min-height:0;min-width:0;height:100%}
+  .colL{grid-template-rows:minmax(0,1.05fr) minmax(0,1fr)}
+  .colC{grid-template-rows:minmax(0,1.1fr) minmax(0,1fr)}
+  .colR{grid-template-rows:auto minmax(0,auto) minmax(0,1.1fr) minmax(0,0.8fr)}
+
+  /* 信源卡片 */
+  .src{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;padding:7px 8px;border-bottom:1px dashed var(--line2);align-items:center}
+  .src .nm{font-size:12px;color:#eaf9ff}
+  .src .ty{font-family:var(--mono);font-size:10px;color:var(--dim)}
+  .src .cnt{font-family:var(--mono);font-size:16px;color:var(--cyan);text-align:right}
+  .src .track{grid-column:1/-1;height:3px;background:var(--line2)}
+  .src .track i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--pink));box-shadow:0 0 6px var(--cyan)}
+  .pill{font-family:var(--mono);font-size:9px;padding:1px 5px;border:1px solid currentColor}
+
+  /* 作战日志 */
+  .log{font-family:var(--mono);font-size:11px;line-height:1.7}
+  .log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;padding-left:4px;border-left:2px solid transparent}
+  .log div:hover{background:rgba(46,230,255,.06);border-left-color:var(--cyan)}
+  .log .ts{color:var(--dim)} .log .sv4{color:var(--red)} .log .sv3{color:var(--amber)} .log .sv2{color:var(--cyan)} .log .sv1{color:var(--dim)}
+  .log .tg{color:var(--violet)} .log .tt{color:#dff6ff}
+  .cursor::after{content:"▌";color:var(--cyan);animation:blink 1s steps(1) infinite}
+
+  /* 星座图 + 地图 */
+  .graph{width:100%;height:100%;display:block}
+  .lnk{stroke:var(--cyan);stroke-opacity:.18}
+  .lnk.hot{stroke:var(--pink);stroke-opacity:.45}
+  .nd-lbl{font-family:var(--mono);font-size:10px;fill:#bfeaff;pointer-events:none}
+  .ring{fill:none;stroke-width:1;opacity:.5;animation:ping 2.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+  @keyframes ping{0%{transform:scale(.5);opacity:.7}100%{transform:scale(2.6);opacity:0}}
+  .country{fill:#102b47;stroke:#2b6a92;stroke-width:.4}
+  .sphere{fill:#061324;stroke:#1f5878}
+  .grat{fill:none;stroke:#0d2a42;stroke-width:.4}
+  .arc{fill:none;stroke:var(--amber);stroke-width:1.1;stroke-dasharray:3 5;opacity:.85;animation:flow 1.6s linear infinite}
+  @keyframes flow{to{stroke-dashoffset:-16}}
+  .pin{cursor:pointer}
+  .map-wrap{position:relative;flex:1;min-height:0;overflow:hidden}
+  .radar{position:absolute;left:50%;top:50%;width:130%;aspect-ratio:1;margin-left:-65%;margin-top:-65%;border-radius:50%;
+         background:conic-gradient(from 0deg,rgba(46,230,255,0) 0deg,rgba(46,230,255,.16) 30deg,rgba(46,230,255,0) 55deg);
+         animation:spin 8s linear infinite;pointer-events:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* 事件流 + 筛选 */
+  .filters{padding:7px 10px;border-bottom:1px solid var(--line2);display:grid;gap:5px}
+  .filters input{width:100%;background:#050c18;border:1px solid var(--line);color:var(--txt);padding:5px 8px;font-size:12px;font-family:inherit}
+  .filters input:focus{outline:none;border-color:var(--cyan)}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip-btn{font-size:10px;background:transparent;color:var(--dim);border:1px solid var(--line);padding:1px 6px;cursor:pointer;font-family:inherit}
+  .chip-btn:hover{color:var(--txt);border-color:var(--dim)}
+  .chip-btn.on{color:#03060c;background:var(--cyan);border-color:var(--cyan)}
+  .row{display:grid;grid-template-columns:54px 40px 1fr auto;gap:8px;align-items:center;padding:6px 6px;border-bottom:1px dashed var(--line2);cursor:pointer}
+  .row:hover{background:rgba(46,230,255,.05)}
+  .row .tm{font-family:var(--mono);font-size:10px;color:var(--dim)}
+  .row .t{font-size:12.5px;color:#e6f8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .s{font-family:var(--mono);font-size:10px;color:var(--dim);white-space:nowrap}
+  .sv{font-family:var(--mono);font-size:10px;padding:1px 4px;border:1px solid currentColor;text-align:center}
+  .sv4{color:var(--red)} .sv3{color:var(--amber)} .sv2{color:var(--cyan)} .sv1{color:var(--dim)}
+  .empty{font-size:12px;color:var(--dim);padding:24px 8px;text-align:center;font-family:var(--mono)}
+  .multi{font-family:var(--mono);font-size:9px;color:#03060c;background:var(--pink);padding:0 4px;margin-left:4px;vertical-align:1px}
+  /* 今日简报 */
+  .story{padding:8px 6px;border-bottom:1px dashed var(--line2);cursor:pointer;display:grid;grid-template-columns:auto 1fr;gap:3px 10px}
+  .story:hover{background:rgba(46,230,255,.05)}
+  .story .no{font-family:var(--mono);font-size:18px;color:var(--cyan);line-height:1.1}
+  .story .t{font-size:13px;color:#eaf9ff;line-height:1.45}
+  .story .m{grid-column:2;font-family:var(--mono);font-size:10px;color:var(--dim)}
+  /* 风险指数 */
+  .risk{display:grid;grid-template-columns:62px 1fr 34px 30px;gap:8px;align-items:center;font-size:12px;margin:6px 0}
+  .risk .b{height:7px;background:#0b1d32;position:relative}
+  .risk .b i{position:absolute;inset:0 auto 0 0;display:block}
+  .risk .n{font-family:var(--mono);text-align:right;color:#fff}
+  .risk .lv{font-family:var(--mono);font-size:10px;text-align:center;border:1px solid currentColor}
+  .hz-quake{fill:none;stroke:var(--amber);stroke-width:1.4}
+  .hz-dis{stroke:#fff;stroke-width:.6}
+
+  /* 热词 / 信号 / 热力 / 类别 */
+  .kw{display:grid;grid-template-columns:1fr 46px 46px 40px;gap:6px;align-items:center;padding:4px 0;font-size:12px;border-bottom:1px dashed var(--line2)}
+  .kw .w{color:#e6f8ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kw .n{font-family:var(--mono);color:#fff;text-align:right}
+  .kw .r{font-family:var(--mono);text-align:right}
+  .up{color:var(--red)} .flat{color:var(--dim)} .down{color:var(--cyan)}
+  .heat{display:grid;grid-template-columns:70px repeat(24,1fr);gap:2px;font-family:var(--mono);font-size:9px;align-items:center}
+  .heat .lb{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .heat .c{height:12px;background:#0b1d32;border-radius:1px}
+  .heat .h{color:var(--faint);text-align:center;font-size:8px}
+  .donut-row{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:center}
+  .lg div{display:flex;justify-content:space-between;gap:6px;font-size:12px;padding:2px 0}
+  .lg i{display:inline-block;width:8px;height:8px;margin-right:6px}
+  .lg b{font-family:var(--mono);color:#fff;font-weight:500}
+
+  /* 头条底部条 */
+  .ticker{display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);height:32px;overflow:hidden}
+  .ticker .lab{background:var(--red);color:#fff;font-family:var(--mono);font-size:11px;padding:0 12px;height:100%;display:flex;align-items:center;letter-spacing:2px;white-space:nowrap}
+  .ticker .run{white-space:nowrap;display:inline-block;padding-left:100%;animation:run var(--dur,60s) linear infinite;color:#dff6ff}
+  .ticker .run span{margin-right:44px}
+  .ticker .run b{color:var(--amber);font-weight:500}
+  @keyframes run{to{transform:translateX(-100%)}}
+
+  /* 抽屉 */
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:92vw;background:#060d19;border-left:1px solid var(--cyan);
+          box-shadow:-20px 0 60px rgba(0,0,0,.6);transform:translateX(105%);transition:transform .35s ease;z-index:10;padding:22px;overflow:auto}
+  .drawer.open{transform:none}
+  .dr-top{display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:11px;letter-spacing:1px}
+  .dr-close{background:none;border:1px solid var(--line);color:var(--txt);font-size:18px;width:32px;height:32px;cursor:pointer}
+  .drawer h2{font-size:19px;line-height:1.5;color:#fff;margin:16px 0 10px;font-weight:600}
+  .dr-orig{font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:14px}
+  .dr-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+  .dr-cell{border:1px solid var(--line);padding:8px 10px;font-size:12px}
+  .dr-cell b{display:block;font-family:var(--mono);font-size:10px;color:var(--dim);font-weight:400;letter-spacing:1px;margin-bottom:3px}
+  .dr-link{display:inline-block;font-family:var(--mono);font-size:12px;color:#03060c;background:var(--cyan);padding:8px 14px;text-decoration:none}
+  .dr-hint{font-size:11px;color:var(--dim);margin-top:14px;font-family:var(--mono)}
+
+  /* 大屏：放大字号与留白，避免信息挤在一起 */
+  @media (min-width:1600px){
+    body{font-size:14px}
+    .brand{font-size:28px;letter-spacing:10px}
+    .clock{font-size:30px}
+    .kpi .v{font-size:36px}
+    .kpi .k{font-size:12px}
+    .ph h3{font-size:13px}
+    .ph em{font-size:11px}
+    .src .nm{font-size:14px}
+    .src .cnt{font-size:20px}
+    .log{font-size:12.5px;line-height:1.8}
+    .row{grid-template-columns:64px 46px 1fr auto;padding:8px 6px}
+    .row .t{font-size:14px}
+    .row .tm,.row .s{font-size:11px}
+    .kw{font-size:13.5px;padding:6px 0}
+    .heat{font-size:10px;grid-template-columns:90px repeat(24,1fr)}
+    .heat .c{height:16px}
+    .lg div{font-size:13px}
+    .head-card .t{font-size:15px}
+    .filters input{font-size:13px;padding:7px 10px}
+    .chip-btn{font-size:11px;padding:2px 8px}
+    .ticker{height:38px}
+    .ticker .run{font-size:15px}
+  }
+  @media (max-width:1500px){
+    .main{grid-template-columns:290px 1fr 300px}
+    .kpi .v{font-size:22px}
+    .brand{font-size:18px;letter-spacing:5px}
+  }
+  @media (max-width:1100px){
+    body,.app{overflow:auto;height:auto}
+    .main{grid-template-columns:1fr;height:auto}
+    .kpis{grid-template-columns:repeat(3,1fr)}
+    .colC{order:-1}
+    .colL,.colC,.colR{grid-template-rows:auto;height:auto}
+    .panel{min-height:240px;max-height:520px}
+    .map-wrap{min-height:360px;max-height:440px}
+  }
+  /* 嵌入 TrendOS 模式：消除双标题/双时钟套娃，融合为极简单行战术状态带 */
+  body.embed .app{padding:6px 10px 8px;gap:7px}
+  body.embed header{padding:6px 12px;gap:8px 12px;flex-wrap:wrap}
+  body.embed header > *{white-space:nowrap}
+  body.embed header .brand, body.embed header .clock{display:none}
+  body.embed .ph h3{white-space:nowrap}
+  body.embed .embed-only{display:inline-flex !important}
+  .embed-only{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 顶栏 -->
+  <header>
+    <div class="brand" id="brand" title="点击切换全屏（Esc 退出）" style="cursor:pointer">全球资讯作战台<small>全息态势监测中枢 · 点击切换全屏</small></div>
+    <div class="live"><span class="dot"></span>实时监测</div>
+    <div class="defcon" id="defcon" style="color:var(--cyan)">态势 · 蓝色</div>
+    <div class="stat">更新 <b id="updAt">--</b></div>
+    <div class="stat">信源 <b id="srcOk">--</b></div>
+    <div class="stat">倒计时 <b id="nextIn">--</b></div>
+    <div class="hdr-r">
+      <div class="wclocks" id="wclocks"></div>
+      <button class="hud-btn" id="btnSound" title="开启科幻声呐提示音">声效:关</button>
+      <button class="hud-btn embed-only" id="btnRefEmbed" style="border-color:var(--cyan);color:var(--cyan)">⚡ 刷新情报</button>
+      <a class="hud-btn embed-only" href="/warroom/index.html" target="_blank" style="text-decoration:none">全屏 ↗</a>
+      <div class="clock" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <!-- KPI -->
+  <section class="kpis" id="kpis"></section>
+
+  <!-- 主体 -->
+  <main class="main">
+
+    <!-- 左：信源矩阵 + 作战日志 -->
+    <div class="col colL">
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>今日简报</h3><em id="briefNote">多源 · 严重度 · 时效</em></div>
+        <div class="pb" id="brief"></div>
+      </section>
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>作战日志</h3><em>点击展开详情</em></div>
+        <div class="pb"><div class="log" id="log"></div></div>
+      </section>
+    </div>
+
+    <!-- 中：星座图 + (事件流 | 地图) -->
+    <div class="col colC">
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>情报星座</h3><em id="graphNote">信源 · 地区 · 类别 · 城市</em></div>
+        <div class="pb" style="padding:0;position:relative"><svg id="constellation" class="graph"></svg></div>
+      </section>
+      <div style="display:grid;grid-template-columns:1.05fr 1fr;gap:8px;min-height:0">
+        <section class="panel">
+          <div class="ph"><span class="bar"></span><h3>事件流</h3><em id="feedCount">实时流</em></div>
+          <div class="filters">
+            <input id="q" type="search" placeholder="搜索标题、来源、地区…" autocomplete="off">
+            <div class="chips" id="chipsTime"></div>
+            <div class="chips" id="chipsSev"></div>
+            <div class="chips" id="chipsCat"></div>
+            <div class="chips" id="chipsReg"></div>
+          </div>
+          <div class="pb" id="feed"></div>
+        </section>
+        <section class="panel">
+          <div class="ph"><span class="bar"></span><h3>全球全息态势</h3>
+            <span class="chips" id="layers" style="margin-left:auto"></span></div>
+          <div class="map-wrap"><div class="radar"></div><svg id="map" style="position:absolute;inset:0;width:100%;height:100%;cursor:grab"></svg><div class="map-hint" id="mapHint">3D 全息地球 · 拖拽旋转 · 点击坐标筛选</div></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 右：热词 / 信号 / 热力 / 类别 -->
+    <div class="col colR">
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>上升信号</h3><em>近 6 小时 vs 24 小时</em></div>
+        <div class="pb" id="signals" style="max-height:230px"></div>
+      </section>
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>类别分布</h3><em>分类占比</em></div>
+        <div class="pb"><div class="donut-row"><svg id="donut" width="120" height="120" viewBox="0 0 120 120"></svg><div class="lg" id="catLegend"></div></div></div>
+      </section>
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>信源 × 小时</h3><em>24小时热力</em></div>
+        <div class="pb"><div class="heat" id="heat"></div></div>
+      </section>
+      <section class="panel">
+        <div class="ph"><span class="bar"></span><h3>地区风险指数</h3><em>0–100 · 相对</em></div>
+        <div class="pb" id="regions" style="max-height:130px"></div>
+      </section>
+    </div>
+
+  </main>
+
+  <!-- 底部滚动头条 -->
+  <section class="ticker"><div class="lab">突发快讯</div><div style="overflow:hidden;flex:1;position:relative"><div class="run" id="ticker"></div></div></section>
+</div>
+
+<!-- 详情抽屉 -->
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="dr-top"><span id="drTag">情报详情</span><button class="dr-close" id="drClose" aria-label="关闭">×</button></div>
+  <h2 id="drTitle"></h2>
+  <div class="dr-orig" id="drOrig"></div>
+  <div class="dr-grid" id="drGrid"></div>
+  <a class="dr-link" id="drLink" target="_blank" rel="noopener noreferrer">打开原文 ↗</a>
+  <div class="dr-hint">按 Esc 关闭</div>
+</aside>
+
+<script>
+/* ================= 常量 ================= */
+const CATS = { "AI": "#ff4fd8", "政治": "#a78bfa", "经济": "#ffb020", "科技": "#2ee6ff", "能源": "#2ff0a0", "安全": "#ff3857", "社会": "#7d9bb5" };
+const SEV_COLOR = { 4: "#ff3857", 3: "#ffb020", 2: "#2ee6ff", 1: "#5a7b92" };
+const SEV_NAME = { 4: "S4 紧急", 3: "S3 重要", 2: "S2 关注", 1: "S1 常规" };
+const REGIONS = {
+  "北美": [-100, 40], "南美": [-60, -15], "西欧": [5, 48], "东欧": [30, 52], "中东": [45, 27],
+  "非洲": [20, 3], "南亚": [78, 22], "东亚": [115, 35], "东南亚": [105, 12], "大洋洲": [140, -25]
+};
+const STOP = new Set(["the","and","for","with","from","that","this","are","was","his","her","its","has","have","over","into","after","says","said","will","new","more","than","about","their","they","who","how","why","what","when","live","updates","update","news","amid","among","against","could","would","also","back","first","year","years","just","back","across","where","there","then","them","been","were","being","does","which","while"]);
+
+const REAL = Array.isArray(window.EVENTS) && window.EVENTS.length > 0;
+let events = REAL ? window.EVENTS.slice() : [];
+let meta = window.EVENTS_META || { sources: [], updated: Date.now() };
+let hazards = Array.isArray(window.HAZARDS) ? window.HAZARDS.slice() : [];
+const state = { q: "", hours: 24, minSev: 1, cat: "", region: "", place: "" };
+const layers = { news: true, quake: true, dis: true };
+
+/* ================= 工具 ================= */
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hhmm = ts => new Date(ts).toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" });
+const hhmmss = ts => new Date(ts).toLocaleTimeString("zh-CN", { hour12: false });
+const sevShort = s => SEV_NAME[s].split(" ")[0];
+const GLOSS = () => window.KEYWORDS_ZH || {};
+
+/* ================= KPI ================= */
+function renderKpis() {
+  const total = events.length;
+  const high = events.filter(e => e.sev === 4).length;
+  const places = new Set(events.map(e => e.place).filter(Boolean)).size;
+  const regions = new Set(events.map(e => e.region).filter(r => r !== "全球")).size;
+  const srcOk = meta.sources.filter(s => s.ok).length, srcAll = meta.sources.length;
+  const stories = new Set(events.filter(e => e.nsrc > 1).map(e => e.story)).size;
+  const quakes = hazards.filter(h => h.kind === "quake").length, dis = hazards.length - quakes;
+  const tr = meta.translate || {};
+  const trText = tr.english ? `${tr.done}/${tr.english}` : "—";
+  const trNote = tr.status === "limited" ? "接口限流，下轮继续" : tr.english && tr.done < tr.english ? "逐轮补齐中" : "英文标题已译";
+  const cards = [
+    ["今日事件", total, `新闻 24h · AI ${events.filter(e => e.cat === "AI").length} 条（48h）`, "var(--cyan)"],
+    ["S4 紧急", high, high ? "需要关注" : "暂无", "var(--red)"],
+    ["多源报道", stories, "≥2 家媒体报道同一事件", "var(--pink)"],
+    ["灾害预警", hazards.length, `地震 ${quakes} · 灾害 ${dis}`, "var(--amber)"],
+    ["信源在线", `${srcOk}/${srcAll}`, "RSS 抓取状态", "var(--green)"],
+    ["翻译进度", trText, trNote, "var(--violet)"]
+  ];
+  document.getElementById("kpis").innerHTML = cards.map(([k, v, d, c]) =>
+    `<div class="kpi" style="--c:${c}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`).join("");
+  document.getElementById("srcOk").textContent = `${srcOk}/${srcAll}`;
+  document.getElementById("updAt").textContent = meta.updated ? hhmmss(meta.updated) : "--";
+}
+
+/* ================= 今日简报：按“多源 × 严重度 × 时效”挑出最值得看的事件 ================= */
+function renderBrief() {
+  const now = Date.now();
+  const byStory = {};
+  events.forEach(e => {
+    const k = e.story || e.id;
+    (byStory[k] = byStory[k] || []).push(e);
+  });
+  const scored = Object.values(byStory).map(list => {
+    const lead = list.slice().sort((a, b) => b.sev - a.sev || b.ts - a.ts)[0];
+    const srcs = [...new Set(list.map(e => e.src))];
+    const ageH = (now - Math.max(...list.map(e => e.ts))) / 3600e3;
+    const score = srcs.length * 3 + lead.sev * 2 + Math.max(0, 6 - ageH) * 0.5;
+    return { lead, srcs, score, n: list.length };
+  }).sort((a, b) => b.score - a.score).slice(0, 8);
+  document.getElementById("brief").innerHTML = scored.map((s, i) => `
+    <div class="story" data-id="${esc(s.lead.id)}">
+      <div class="no">${String(i + 1).padStart(2, "0")}</div>
+      <div class="t">${esc(s.lead.title)}${s.srcs.length > 1 ? `<span class="multi">${s.srcs.length} 源</span>` : ""}</div>
+      <div class="m"><span class="sv${s.lead.sev}">${sevShort(s.lead.sev)}</span> · ${esc(s.lead.place || s.lead.region)} · ${esc(s.srcs.slice(0, 3).join(" / "))}${s.srcs.length > 3 ? " …" : ""} · ${hhmm(s.lead.ts)}</div>
+    </div>`).join("") || '<div class="empty">尚未生成 events.js</div>';
+}
+
+/* ================= 作战日志 ================= */
+function renderLog() {
+  const rows = events.slice(0, 30).map(e => `
+    <div data-id="${esc(e.id)}"><span class="ts">${hhmmss(e.ts)}</span> <span class="sv${e.sev}">${sevShort(e.sev)}</span> <span class="tg">${esc(e.src)}</span> <span class="tt">${esc(e.title)}</span>${e.nsrc > 1 ? `<span class="multi">${e.nsrc}源</span>` : ""}</div>`);
+  document.getElementById("log").innerHTML = rows.join("") + '<div class="cursor"></div>';
+}
+
+/* ================= 事件流 ================= */
+function visibleEvents() {
+  const q = state.q.trim().toLowerCase();
+  const since = state.hours ? (Date.now() - state.hours * 3600e3) : 0;
+  return events.filter(e =>
+    e.ts >= since &&
+    e.sev >= state.minSev &&
+    (!state.cat || e.cat === state.cat) &&
+    (!state.region || e.region === state.region) &&
+    (!state.place || e.place === state.place) &&
+    (!q || `${e.title} ${e.orig || ""} ${e.src} ${e.region} ${e.place || ""}`.toLowerCase().includes(q)));
+}
+function renderFeed() {
+  const el = document.getElementById("feed");
+  let list = visibleEvents();
+  if (!list.length && state.hours && events.length && !state.q && !state.cat && !state.region) {
+    state.hours = 0;
+    buildFilters();
+    list = visibleEvents();
+  }
+  document.getElementById("feedCount").textContent = `${Math.min(list.length, 60)} / ${events.length}`;
+  if (!list.length) { el.innerHTML = '<div class="empty">没有符合条件的新闻</div>'; return; }
+  el.innerHTML = list.slice(0, 60).map(e => `
+    <div class="row" data-id="${esc(e.id)}">
+      <span class="tm">${hhmm(e.ts)}</span>
+      <span class="sv sv${e.sev}">${sevShort(e.sev)}</span>
+      <span class="t" title="${esc(e.title)}">${esc(e.title)}${e.nsrc > 1 ? `<span class="multi">${e.nsrc}源</span>` : ""}</span>
+      <span class="s">${esc(e.place || e.region)}</span>
+    </div>`).join("");
+}
+function buildFilters() {
+  const btn = (label, on, act) => `<button class="chip-btn${on ? " on" : ""}" data-act="${act}">${label}</button>`;
+  document.getElementById("chipsTime").innerHTML =
+    [[1, "1 小时"], [6, "6 小时"], [24, "24 小时"], [0, "全部"]].map(([v, l]) => btn(l, state.hours === v, `time:${v}`)).join("");
+  document.getElementById("chipsSev").innerHTML =
+    [[1, "全部"], [2, "S2+"], [3, "S3+"], [4, "仅S4"]].map(([v, l]) => btn(l, state.minSev === v, `sev:${v}`)).join("");
+  document.getElementById("chipsCat").innerHTML =
+    btn("全部类别", !state.cat, "cat:") + Object.keys(CATS).map(c => btn(c, state.cat === c, `cat:${c}`)).join("");
+  document.getElementById("chipsReg").innerHTML =
+    btn("全部地区", !state.region, "reg:") + [...Object.keys(REGIONS), "全球"].map(r => btn(r, state.region === r, `reg:${r}`)).join("");
+}
+document.getElementById("chipsSev").parentElement.addEventListener("click", e => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const [k, v] = b.dataset.act.split(/:(.*)/s);
+  if (k === "time") state.hours = Number(v);
+  if (k === "sev") state.minSev = Number(v);
+  if (k === "cat") state.cat = v;
+  if (k === "reg") state.region = v;
+  buildFilters(); renderFeed();
+});
+document.getElementById("q").addEventListener("input", e => { state.q = e.target.value; renderFeed(); });
+
+/* ================= 上升信号 ================= */
+function tokens(e) {
+  const words = (e.orig || e.title).toLowerCase().match(/[a-z][a-z'\-]{3,}/g) || [];
+  const set = new Set(words.filter(w => !STOP.has(w)));
+  if (e.place) set.add(e.place);
+  return [...set];
+}
+function renderSignals() {
+  const now = Date.now(), six = now - 6 * 3600e3;
+  const all = {}, recent = {};
+  events.forEach(e => tokens(e).forEach(t => {
+    all[t] = (all[t] || 0) + 1;
+    if (e.ts >= six) recent[t] = (recent[t] || 0) + 1;
+  }));
+  const rows = Object.keys(all).filter(t => all[t] >= 2).map(t => {
+    const r = recent[t] || 0;
+    const expected = all[t] * 0.25;
+    const trend = r > expected * 1.5 ? "up" : r < expected * 0.5 ? "down" : "flat";
+    return { t, n: all[t], r, trend };
+  }).sort((a, b) => (b.r - b.n * 0.25) - (a.r - a.n * 0.25) || b.n - a.n).slice(0, 10);
+  const arrow = { up: "▲", down: "▼", flat: "■" };
+  document.getElementById("signals").innerHTML = rows.length
+    ? `<div class="kw" style="color:var(--dim);font-size:10px;font-family:var(--mono)"><span>关键词</span><span style="text-align:right">24h</span><span style="text-align:right">6h</span><span style="text-align:right">趋势</span></div>` +
+      rows.map(r => `<div class="kw"><span class="w">${GLOSS()[r.t] ? `${esc(GLOSS()[r.t])} <span style="color:var(--dim);font-size:10px">${esc(r.t)}</span>` : esc(r.t)}</span><span class="n">${r.n}</span><span class="r">${r.r}</span><span class="r ${r.trend}">${arrow[r.trend]}</span></div>`).join("")
+    : '<div class="empty">关键词数据不足</div>';
+}
+
+/* ================= 类别环形图 ================= */
+function renderDonut() {
+  const counts = {}; Object.keys(CATS).forEach(k => counts[k] = 0);
+  events.forEach(e => { if (counts[e.cat] !== undefined) counts[e.cat]++; });
+  const total = events.length || 1, r = 46, C = 2 * Math.PI * r, sw = 14;
+  let acc = 0;
+  const arcs = Object.entries(counts).map(([k, v]) => {
+    const len = v / total * C;
+    const s = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${CATS[k]}" stroke-width="${sw}" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-acc}" transform="rotate(-90 60 60)" style="filter:drop-shadow(0 0 3px ${CATS[k]})"/>`;
+    acc += len; return s;
+  }).join("");
+  document.getElementById("donut").innerHTML = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="#0b1d32" stroke-width="${sw}"/>${arcs}
+    <text x="60" y="58" text-anchor="middle" fill="#fff" font-size="20" font-family="SF Mono,Menlo,monospace">${events.length}</text>
+    <text x="60" y="74" text-anchor="middle" fill="#5a7b92" font-size="9">EVENTS</text>`;
+  document.getElementById("catLegend").innerHTML = Object.entries(counts).map(([k, v]) =>
+    `<div><span><i style="background:${CATS[k]}"></i>${k}</span><b>${v}</b></div>`).join("");
+}
+
+/* ================= 信源 × 小时 热力 ================= */
+function renderHeat() {
+  const names = meta.sources.map(s => s.name);
+  const grid = {};
+  names.forEach(n => grid[n] = Array(24).fill(0));
+  events.forEach(e => {
+    const h = new Date(e.ts).getHours();
+    if (grid[e.src]) grid[e.src][h]++;
+  });
+  const max = Math.max(1, ...Object.values(grid).flat());
+  let html = '<div class="lb"></div>' + d3.range(24).map(h => `<div class="h">${h % 6 === 0 ? h : ""}</div>`).join("");
+  names.forEach(n => {
+    html += `<div class="lb" title="${esc(n)}">${esc(n)}</div>` + grid[n].map(v =>
+      `<div class="c" title="${v}" style="background:${v ? `rgba(46,230,255,${(0.15 + 0.85 * v / max).toFixed(2)})` : "#0b1d32"}"></div>`).join("");
+  });
+  document.getElementById("heat").innerHTML = html;
+}
+
+/* ================= 地区热度 ================= */
+/* 地区风险指数：严重度平方加权，多源报道 ×1.5，经饱和函数压到 0–100。
+   这是相对指标，只反映本次抓取到的新闻，不是权威评级。 */
+function renderRegions() {
+  const raw = {};
+  events.forEach(e => {
+    if (e.region === "全球" || e.cat === "AI") return; // AI/科技资讯不计入地区风险
+    raw[e.region] = (raw[e.region] || 0) + e.sev * e.sev * (e.nsrc > 1 ? 1.5 : 1);
+  });
+  const rows = Object.entries(raw).map(([k, v]) => [k, Math.round(100 * (1 - Math.exp(-v / 60)))])
+    .sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const level = s => s >= 75 ? ["危", "var(--red)"] : s >= 50 ? ["高", "var(--amber)"] : s >= 25 ? ["中", "var(--cyan)"] : ["低", "var(--dim)"];
+  document.getElementById("regions").innerHTML = rows.map(([k, s]) => {
+    const [lv, c] = level(s);
+    return `<div class="risk" style="cursor:pointer" data-reg="${esc(k)}">
+       <span>${k}</span>
+       <div class="b"><i style="width:${s}%;background:linear-gradient(90deg,#0f3d5c,${c});box-shadow:0 0 6px ${c}"></i></div>
+       <span class="n">${s}</span><span class="lv" style="color:${c}">${lv}</span></div>`;
+  }).join("") || '<div class="empty">暂无可归类到地区的新闻</div>';
+}
+document.getElementById("regions").addEventListener("click", e => {
+  const r = e.target.closest("[data-reg]");
+  if (!r) return;
+  state.region = r.dataset.reg; state.place = "";
+  buildFilters(); renderFeed();
+});
+
+/* ================= 滚动头条 ================= */
+function renderTicker() {
+  const items = events.filter(e => e.sev >= 3).slice(0, 12);
+  const list = items.length ? items : events.slice(0, 12);
+  const html = list.map(e => `<span><b>[${sevShort(e.sev)}]</b> ${esc(e.title)}</span>`).join("");
+  const el = document.getElementById("ticker");
+  el.innerHTML = html + html;
+  el.style.setProperty("--dur", Math.max(40, list.length * 9) + "s");
+}
+
+/* ================= 星座图（d3-force） ================= */
+let sim = null;
+function renderConstellation() {
+  const svg = d3.select("#constellation");
+  const box = svg.node().getBoundingClientRect();
+  const W = box.width || 800, H = box.height || 400;
+  svg.attr("viewBox", `0 0 ${W} ${H}`);
+  svg.selectAll("*").remove();
+  if (!events.length) return;
+
+  const nodes = [], links = [], byId = {};
+  const add = (id, label, type, r) => { if (!byId[id]) { byId[id] = { id, label, type, r }; nodes.push(byId[id]); } return byId[id]; };
+  const hub = add("hub", "全球", "hub", 22);
+  const pairLink = {};
+  const link = (a, b) => {
+    const k = a + "|" + b;
+    if (!pairLink[k]) { pairLink[k] = { source: a, target: b, w: 0 }; links.push(pairLink[k]); }
+    pairLink[k].w++;
+  };
+  events.forEach(e => {
+    const s = add("s:" + e.src, e.src, "src", 6);
+    const r = add("r:" + e.region, e.region, "reg", 9);
+    const c = add("c:" + e.cat, e.cat, "cat", 8);
+    link(s.id, r.id); link(r.id, c.id);
+    if (e.place) { const p = add("p:" + e.place, e.place, "pl", 5); link(r.id, p.id); }
+    link("hub", r.id);
+  });
+  nodes.forEach(n => { if (n.type === "src") n.r = 5 + Math.min(6, events.filter(e => "s:" + e.src === n.id).length / 4); });
+  const maxW = Math.max(1, ...links.map(l => l.w));
+  const color = { hub: "#2ee6ff", src: "#7d9bb5", reg: "#ffb020", cat: "#a78bfa", pl: "#2ff0a0" };
+
+  const layer = svg.append("g");
+  const lk = layer.append("g").selectAll("line").data(links).join("line")
+    .attr("class", d => d.w >= maxW * 0.5 ? "lnk hot" : "lnk")
+    .attr("stroke-width", d => 0.6 + d.w / maxW * 2.4);
+  const nd = layer.append("g").selectAll("g").data(nodes).join("g");
+  nd.filter(d => d.type === "hub" || d.type === "reg").append("circle").attr("class", "ring")
+    .attr("r", d => d.r + 4).attr("stroke", d => color[d.type]);
+  nd.append("circle").attr("r", d => d.r).attr("fill", d => color[d.type])
+    .attr("fill-opacity", .85).style("filter", d => `drop-shadow(0 0 5px ${color[d.type]})`);
+  nd.append("text").attr("class", "nd-lbl").attr("dy", d => d.r + 11).attr("text-anchor", "middle")
+    .style("font-size", d => d.type === "hub" ? "12px" : "10px").text(d => d.label);
+
+  if (sim) sim.stop();
+  sim = d3.forceSimulation(nodes)
+    .force("link", d3.forceLink(links).id(d => d.id).distance(d => 60 + 90 / (d.w || 1)).strength(0.6))
+    .force("charge", d3.forceManyBody().strength(d => d.type === "hub" ? -300 : -120))
+    .force("center", d3.forceCenter(W / 2, H / 2))
+    .force("collide", d3.forceCollide().radius(d => Math.max(d.r + 14, d.label.length * 5.5)))
+    .on("tick", () => {
+      lk.attr("x1", d => d.source.x).attr("y1", d => d.source.y).attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+      nd.attr("transform", d => `translate(${d.x},${d.y})`);
+    });
+}
+
+/* ================= 3D 全息旋转地球 + 2D 态势切换 ================= */
+let projection, mapPath, sphereEl, gratEl, countriesEl, haloEl, arcLayer, pinLayer, worldReady = false;
+let mapMode = "3d", globeRot = [-105, -22, 0], autoSpin = true, spinRaf = null, dragging = false;
+let soundOn = false, audioCtx = null;
+
+function pingSound(freq = 680) {
+  if (!soundOn) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(freq * 1.4, audioCtx.currentTime + 0.09);
+    g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.19);
+  } catch (e) {}
+}
+document.getElementById("btnSound").addEventListener("click", function () {
+  soundOn = !soundOn;
+  this.textContent = soundOn ? "声效:开" : "声效:关";
+  this.classList.toggle("on", soundOn);
+  if (soundOn) pingSound(820);
+});
+
+function isFront(ll) {
+  if (mapMode !== "3d") return true;
+  return d3.geoDistance(ll, [-globeRot[0], -globeRot[1]]) < Math.PI / 2 - 0.04;
+}
+
+function drawMap(world) {
+  if (spinRaf) { cancelAnimationFrame(spinRaf); spinRaf = null; }
+  const svg = d3.select("#map");
+  svg.selectAll("*").remove();
+  hzLayer = null;
+  const box = svg.node().getBoundingClientRect();
+  const W = box.width || 600, H = box.height || 300;
+  svg.attr("viewBox", `0 0 ${W} ${H}`);
+
+  const defs = svg.append("defs");
+  const rg = defs.append("radialGradient").attr("id", "globeGrad").attr("cx", "38%").attr("cy", "34%");
+  rg.append("stop").attr("offset", "0%").attr("stop-color", "#0f3352");
+  rg.append("stop").attr("offset", "70%").attr("stop-color", "#061426");
+  rg.append("stop").attr("offset", "100%").attr("stop-color", "#030a16");
+
+  if (mapMode === "3d") {
+    projection = d3.geoOrthographic().fitExtent([[12, 12], [W - 12, H - 12]], { type: "Sphere" }).rotate(globeRot).clipAngle(90);
+    document.getElementById("mapHint").textContent = "3D 全息地球 · 拖拽旋转 · 点击坐标筛选";
+  } else {
+    projection = d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], { type: "Sphere" });
+    document.getElementById("mapHint").textContent = "2D 全球展开 · 点击坐标筛选";
+  }
+  mapPath = d3.geoPath(projection);
+  sphereEl = svg.append("path").attr("class", "sphere").attr("d", mapPath({ type: "Sphere" }))
+    .style("fill", mapMode === "3d" ? "url(#globeGrad)" : null);
+  gratEl = svg.append("path").attr("class", "grat").attr("d", mapPath(d3.geoGraticule10()));
+  countriesEl = svg.append("g").selectAll("path").data(topojson.feature(world, world.objects.countries).features)
+    .join("path").attr("class", "country").attr("d", mapPath);
+  if (mapMode === "3d") {
+    haloEl = svg.append("path").attr("class", "globe-halo").attr("d", mapPath({ type: "Sphere" })).style("pointer-events", "none");
+  }
+  arcLayer = svg.append("g");
+  pinLayer = svg.append("g");
+  worldReady = true;
+  drawPins();
+
+  // 3D 拖拽旋转 + 自动慢速自转
+  svg.on(".drag", null);
+  if (mapMode === "3d") {
+    svg.call(d3.drag()
+      .on("start", () => { dragging = true; svg.style("cursor", "grabbing"); })
+      .on("drag", ev => {
+        globeRot[0] += ev.dx * 0.45;
+        globeRot[1] = Math.max(-75, Math.min(75, globeRot[1] - ev.dy * 0.45));
+        redrawGlobe();
+      })
+      .on("end", () => { dragging = false; svg.style("cursor", "grab"); })
+    );
+    const loop = () => {
+      if (mapMode === "3d" && autoSpin && !dragging) {
+        globeRot[0] += 0.14;
+        redrawGlobe();
+      }
+      spinRaf = requestAnimationFrame(loop);
+    };
+    spinRaf = requestAnimationFrame(loop);
+  }
+}
+
+function redrawGlobe() {
+  if (!worldReady || mapMode !== "3d") return;
+  projection.rotate(globeRot);
+  gratEl.attr("d", mapPath(d3.geoGraticule10()));
+  countriesEl.attr("d", mapPath);
+  drawPins();
+}
+
+function renderLayers() {
+  const items = [["mode", mapMode === "3d" ? "3D球" : "2D图"], ["news", "新闻"], ["quake", "地震"], ["dis", "灾害"]];
+  document.getElementById("layers").innerHTML = items.map(([k, l]) =>
+    `<button class="chip-btn${k === "mode" ? (mapMode === "3d" ? " on" : "") : (layers[k] ? " on" : "")}" data-layer="${k}">${l}</button>`).join("");
+}
+document.getElementById("layers").addEventListener("click", e => {
+  const b = e.target.closest("[data-layer]");
+  if (!b) return;
+  pingSound(540);
+  if (b.dataset.layer === "mode") {
+    mapMode = mapMode === "3d" ? "2d" : "3d";
+    renderLayers();
+    if (window.__world) drawMap(window.__world);
+    return;
+  }
+  layers[b.dataset.layer] = !layers[b.dataset.layer];
+  renderLayers(); drawPins();
+});
+
+let hzLayer = null;
+function drawHazards() {
+  if (!hzLayer) hzLayer = d3.select("#map").append("g");
+  const shown = hazards.filter(h => (h.kind === "quake" ? layers.quake : layers.dis) && h.geo && isFront(h.geo));
+  const sel = hzLayer.selectAll("g.hz").data(shown, d => d.id);
+  sel.exit().remove();
+  const g = sel.enter().append("g").attr("class", "hz").style("cursor", "pointer").attr("data-id", d => d.id);
+  g.filter(d => d.kind === "quake").append("circle").attr("class", "hz-quake")
+    .attr("r", d => Math.max(3, (d.mag - 3.5) * 3.2));
+  g.filter(d => d.kind === "quake").append("circle").attr("class", "ring").attr("stroke", "var(--amber)")
+    .attr("r", d => Math.max(3, (d.mag - 3.5) * 3.2));
+  g.filter(d => d.kind === "disaster").append("path").attr("class", "hz-dis")
+    .attr("d", d3.symbol(d3.symbolTriangle, 70))
+    .attr("fill", d => d.level === "Red" ? "var(--red)" : "var(--amber)");
+  g.append("title").text(d => d.title);
+  g.merge(sel).attr("transform", d => { const p = projection(d.geo); return p ? `translate(${p[0]},${p[1]})` : "translate(-999,-999)"; });
+}
+
+function drawPins() {
+  if (!worldReady || !projection) return;
+  drawHazards();
+  pinLayer.style("display", layers.news ? null : "none");
+  arcLayer.style("display", layers.news ? null : "none");
+  const latest = {};
+  events.forEach(e => {
+    let key, ll, city;
+    if (e.geo) { key = e.place; ll = e.geo; city = true; }
+    else if (REGIONS[e.region]) { key = e.region; ll = REGIONS[e.region]; city = false; }
+    else return;
+    if (!isFront(ll)) return;
+    const cur = latest[key];
+    if (!cur) latest[key] = { key, ll, city, sev: e.sev, title: e.title, n: 1 };
+    else { cur.n++; if (e.sev > cur.sev) { cur.sev = e.sev; cur.title = e.title; } }
+  });
+  const data = Object.values(latest).slice(0, 40).map(d => {
+    const p = projection(d.ll);
+    return p ? { ...d, x: p[0], y: p[1] } : null;
+  }).filter(Boolean);
+  const hot = data.filter(d => d.sev >= 3).sort((a, b) => b.sev - a.sev).slice(0, 6);
+  const pairs = [];
+  for (let i = 0; i + 1 < hot.length; i++) pairs.push([hot[i], hot[i + 1]]);
+  arcLayer.selectAll("path.arc").data(pairs).join("path").attr("class", "arc").attr("d", ([a, b]) => {
+    const mx = (a.x + b.x) / 2, my = Math.min(a.y, b.y) - Math.hypot(a.x - b.x, a.y - b.y) * 0.35;
+    return `M${a.x},${a.y} Q${mx},${my} ${b.x},${b.y}`;
+  });
+  const colorOf = s => SEV_COLOR[s];
+  const sel = pinLayer.selectAll("g.pin").data(data, d => d.key);
+  sel.exit().remove();
+  const enter = sel.enter().append("g").attr("class", "pin");
+  enter.append("circle").attr("class", "ring").attr("r", 7);
+  enter.append("circle").attr("class", "core");
+  enter.append("text").attr("font-size", 10).attr("font-family", "SF Mono,Menlo,monospace").attr("fill", "#bfeaff");
+  const all = enter.merge(sel);
+  all.attr("transform", d => `translate(${d.x},${d.y})`);
+  all.select("circle.ring").attr("stroke", d => colorOf(d.sev));
+  all.select("circle.core").attr("r", d => 2.5 + d.sev * 0.8).attr("fill", d => colorOf(d.sev))
+    .style("filter", d => `drop-shadow(0 0 4px ${colorOf(d.sev)})`);
+  // 标签防重叠：按严重度和条数排序，依次尝试右侧、左侧、上方，放不下就只显示圆点（悬停可看名称）
+  const placed = [], labelPos = {};
+  const hit = r => placed.some(p => r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y);
+  data.slice().sort((a, b) => b.sev - a.sev || b.n - a.n).forEach(d => {
+    const w = d.key.length * 11 + 4, h = 13;
+    const tries = [
+      { x: d.x + 8, y: d.y - 9, anchor: "start", dx: 9, dy: 3 },
+      { x: d.x - 8 - w, y: d.y - 9, anchor: "end", dx: -9, dy: 3 },
+      { x: d.x - w / 2, y: d.y - 22, anchor: "middle", dx: 0, dy: -10 },
+      { x: d.x - w / 2, y: d.y + 6, anchor: "middle", dx: 0, dy: 16 }
+    ];
+    const ok = tries.find(t => !hit({ x: t.x, y: t.y, w, h }));
+    if (ok) { placed.push({ x: ok.x, y: ok.y, w, h }); labelPos[d.key] = ok; }
+  });
+  all.select("text")
+    .text(d => d.key)
+    .style("display", d => labelPos[d.key] ? null : "none")
+    .attr("text-anchor", d => labelPos[d.key] ? labelPos[d.key].anchor : "start")
+    .attr("x", d => labelPos[d.key] ? labelPos[d.key].dx : 9)
+    .attr("y", d => labelPos[d.key] ? labelPos[d.key].dy : 3)
+    .style("paint-order", "stroke").attr("stroke", "#03060c").attr("stroke-width", 3);
+  all.selectAll("title").remove();
+  all.append("title").text(d => `${d.key}：${d.title}`);
+  all.on("click", (ev, d) => {
+    state.place = d.city ? d.key : "";
+    state.region = d.city ? "" : d.key;
+    state.q = ""; document.getElementById("q").value = "";
+    buildFilters(); renderFeed();
+  });
+}
+
+/* ================= 抽屉 ================= */
+function openDrawer(id) {
+  const d = document.getElementById("drawer");
+  const h = hazards.find(x => x.id === id);
+  if (h) {
+    document.getElementById("drTag").textContent = h.kind === "quake" ? "USGS · 地震" : "GDACS · 灾害预警";
+    document.getElementById("drTag").style.color = SEV_COLOR[h.sev];
+    document.getElementById("drTitle").textContent = h.title;
+    document.getElementById("drOrig").textContent = "";
+    document.getElementById("drGrid").innerHTML = [
+      ["来源", h.kind === "quake" ? "USGS" : "GDACS"], ["时间", new Date(h.ts).toLocaleString("zh-CN", { hour12: false })],
+      ["经纬度", `${h.geo[1].toFixed(2)}, ${h.geo[0].toFixed(2)}`], [h.kind === "quake" ? "震级" : "预警级别", h.kind === "quake" ? "M" + h.mag : (h.level === "Red" ? "红色" : "橙色")]
+    ].map(([k, v]) => `<div class="dr-cell"><b>${k}</b>${esc(v)}</div>`).join("");
+    const link = document.getElementById("drLink");
+    if (h.link && /^https?:/.test(h.link)) { link.href = h.link; link.style.display = ""; } else { link.style.display = "none"; }
+    d.classList.add("open"); d.setAttribute("aria-hidden", "false");
+    return;
+  }
+  const e = events.find(x => x.id === id);
+  if (!e) return;
+  document.getElementById("drTag").textContent = `${SEV_NAME[e.sev]} · #${e.cat}`;
+  document.getElementById("drTag").style.color = SEV_COLOR[e.sev];
+  document.getElementById("drTitle").textContent = e.title;
+  document.getElementById("drOrig").textContent = e.orig && e.orig !== e.title ? "原文：" + e.orig : "";
+  document.getElementById("drGrid").innerHTML = [
+    ["来源", e.src], ["时间", new Date(e.ts).toLocaleString("zh-CN", { hour12: false })],
+    ["地区", e.region], ["城市", e.place || "—"], ["类别", e.cat], ["严重度", SEV_NAME[e.sev]]
+  ].map(([k, v]) => `<div class="dr-cell"><b>${k}</b>${esc(v)}</div>`).join("");
+  // 同一事件的其他报道
+  const peers = e.story ? events.filter(x => x.story === e.story && x.id !== e.id) : [];
+  if (peers.length) {
+    document.getElementById("drGrid").insertAdjacentHTML("beforeend",
+      `<div class="dr-cell" style="grid-column:1/-1"><b>相关报道（${peers.length}）</b>` +
+      peers.slice(0, 6).map(p => `<div style="margin-top:6px">· ${p.link && /^https?:/.test(p.link)
+        ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer" style="color:var(--cyan);text-decoration:none">${esc(p.title)}</a>`
+        : esc(p.title)} <span style="color:var(--dim);font-size:11px">— ${esc(p.src)}</span></div>`).join("") + "</div>");
+  }
+  const link = document.getElementById("drLink");
+  if (e.link && /^https?:/.test(e.link)) { link.href = e.link; link.style.display = ""; }
+  else { link.removeAttribute("href"); link.style.display = "none"; }
+  let imp = document.getElementById("drImp");
+  if (!imp) {
+    imp = document.createElement("button");
+    imp.id = "drImp";
+    imp.className = "dr-link";
+    imp.style.cssText = "margin-left:8px;border:none;cursor:pointer;background:#a78bfa;color:#03060c;font-weight:700";
+    imp.textContent = "导入 TrendOS 写爆款";
+    link.insertAdjacentElement("afterend", imp);
+  }
+  imp.onclick = () => {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "warroom_import", url: e.link || "", title: e.title || "", src: e.src || "" }, "*");
+    }
+  };
+  imp.style.display = (window.parent !== window && e.link) ? "" : "none";
+  d.classList.add("open"); d.setAttribute("aria-hidden", "false");
+}
+function closeDrawer() {
+  document.getElementById("drawer").classList.remove("open");
+  document.getElementById("drawer").setAttribute("aria-hidden", "true");
+}
+document.addEventListener("click", e => {
+  if (e.target.closest("#drClose")) return closeDrawer();
+  const item = e.target.closest("[data-id]");
+  if (item && !e.target.closest("a")) openDrawer(item.dataset.id);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+/* 点击标题切换全屏 */
+document.getElementById("brand").addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+});
+document.addEventListener("fullscreenchange", () => setTimeout(() => {
+  renderConstellation(); renderDonut();
+  d3.select("#map").selectAll("*").remove(); hzLayer = null; worldReady = false;
+  if (window.__world) drawMap(window.__world);
+}, 200));
+
+/* ================= 时钟与刷新 ================= */
+function tickClock() {
+  const now = new Date();
+  document.getElementById("clock").innerHTML = now.toLocaleTimeString("zh-CN", { hour12: false }) +
+    `<small>${now.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", weekday: "short" })}</small>`;
+  const fmtZ = tz => now.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" });
+  const wc = document.getElementById("wclocks");
+  if (wc) wc.innerHTML = `<span>纽约<b>${fmtZ("America/New_York")}</b></span><span>伦敦<b>${fmtZ("Europe/London")}</b></span><span>东京<b>${fmtZ("Asia/Tokyo")}</b></span>`;
+  const next = (meta.updated || Date.now()) + 15 * 60e3 - Date.now();
+  const m = Math.max(0, Math.floor(next / 60e3)), s = Math.max(0, Math.floor(next / 1e3) % 60);
+  document.getElementById("nextIn").textContent = next > 0 ? `${m}:${String(s).padStart(2, "0")}` : "等待中";
+}
+function updateDefcon() {
+  const s4 = events.filter(e => e.sev >= 4).length, s3 = events.filter(e => e.sev === 3).length;
+  const el = document.getElementById("defcon"); if (!el) return;
+  if (s4 >= 5) { el.textContent = `态势 · 红色警戒 (${s4})`; el.style.color = "var(--red)"; }
+  else if (s4 >= 1 || s3 >= 12) { el.textContent = `态势 · 琥珀关注 (${s4}紧)`; el.style.color = "var(--amber)"; }
+  else { el.textContent = "态势 · 蓝色平稳"; el.style.color = "var(--cyan)"; }
+}
+function renderAll() {
+  updateDefcon();
+  renderKpis(); renderBrief(); renderLog(); renderFeed(); renderSignals(); renderLayers();
+  renderDonut(); renderHeat(); renderRegions(); renderTicker(); renderConstellation(); drawPins();
+}
+function reloadData() {
+  const s = document.createElement("script");
+  s.src = "events.js?t=" + Date.now();
+  s.onload = () => {
+    if (!window.EVENTS || !window.EVENTS.length) return;
+    events = window.EVENTS.slice();
+    meta = window.EVENTS_META || meta;
+    hazards = Array.isArray(window.HAZARDS) ? window.HAZARDS.slice() : hazards;
+    buildFilters(); renderAll();
+  };
+  document.body.appendChild(s);
+}
+
+/* ================= 启动 ================= */
+if (new URLSearchParams(location.search).get("embed") === "1") {
+  document.body.classList.add("embed");
+  const refBtn = document.getElementById("btnRefEmbed");
+  if (refBtn) refBtn.onclick = async () => {
+    refBtn.disabled = true; refBtn.textContent = "抓取中…";
+    try { await fetch("/api/warroom/refresh", {method: "POST"}); reloadData(); }
+    finally { refBtn.disabled = false; refBtn.textContent = "⚡ 刷新情报"; }
+  };
+}
+if (!REAL) {
+  document.getElementById("feed").innerHTML = '<div class="empty">没有新闻数据。请运行 fetch_news.py 生成 events.js</div>';
+}
+buildFilters();
+renderAll();
+tickClock();
+setInterval(tickClock, 1000);
+setInterval(reloadData, 120000);
+window.addEventListener("resize", () => { renderConstellation(); renderDonut(); });
+d3.json("countries-110m.json")
+  .then(world => { window.__world = world; drawMap(world); })
+  .catch(() => {
+    document.getElementById("map").insertAdjacentHTML("afterend",
+      '<div class="empty">本地地图底图加载失败</div>');
+  });
+</script>
+</body>
+</html>
