@@ -17,7 +17,7 @@
 
 ## 📹 介绍视频
 
-[![TrendOS 介绍视频](docs/intro-poster.jpg)](docs/trendos-intro.mp4)
+![TrendOS 介绍视频](https://raw.githubusercontent.com/TrendOSLab/TrendOS/main/docs/trendos-intro.mp4)
 
 [▶ 观看介绍视频（69 秒，中文旁白）](https://github.com/TrendOSLab/TrendOS/blob/main/docs/trendos-intro.mp4)
 
