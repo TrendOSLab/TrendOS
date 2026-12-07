@@ -15,7 +15,7 @@
 
 ## 📹 Intro Video
 
-![TrendOS intro video](https://raw.githubusercontent.com/TrendOSLab/TrendOS/main/docs/trendos-intro.mp4)
+<video src="https://raw.githubusercontent.com/TrendOSLab/TrendOS/main/docs/trendos-intro.mp4" controls poster="https://raw.githubusercontent.com/TrendOSLab/TrendOS/main/docs/intro-poster.jpg"></video>
 
 [▶ Watch the intro video (69 seconds, narration in Chinese)](https://github.com/TrendOSLab/TrendOS/blob/main/docs/trendos-intro.mp4)
 
