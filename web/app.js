@@ -128,16 +128,16 @@ async function loadMeta(force = false) {
 
 const HUD_GROUPS = {
   today: [{v: 'today', l: '数据总览'}],
-  super: [{v: 'super', l: '超爆选题'}, {v: 'traffictags', l: '🏷️ 流量标签与活动'}, {v: 'skills', l: '🧩 Skill 技能库'}, {v: 'burst', l: '低粉爆文榜'}, {v: 'products', l: '小红书选品库'}, {v: 'inspiration', l: '💡 灵感裂变'}, {v: 'hunt', l: '神评抢位'}],
+  super: [{v: 'super', l: '超爆选题'}, {v: 'muse', l: '🎬 Muse 影像专栏'}, {v: 'traffictags', l: '🏷️ 流量标签与活动'}, {v: 'skills', l: '🧩 Skill 技能库'}, {v: 'burst', l: '低粉爆文榜'}, {v: 'products', l: '小红书选品库'}, {v: 'inspiration', l: '💡 灵感裂变'}, {v: 'hunt', l: '神评抢位'}],
   deals: [{v: 'deals', l: '羊毛与AI情报'}, {v: 'tgbox', l: '✈️ TG 频道专栏'}, {v: 'skills', l: '🧩 Skill 技能库'}, {v: 'feed', l: '全网热榜流'}],
   analytics: [{v: 'analytics', l: '📊 账号数据复盘'}, {v: 'wechatdash', l: '💬 微信数据分析大屏'}, {v: 'notify', l: '🔔 早报与群推送'}],
   competitors: [{v: 'competitors', l: '跟踪大牛博主 (913公众号+905爆款)'}],
-  deconstruct: [{v: 'deconstruct', l: '✨ 超棒视频与爆款拆解'}],
+  deconstruct: [{v: 'deconstruct', l: '✨ 超棒视频与爆款拆解'}, {v: 'popost', l: '🔥 Popost 爆款复刻 (199模板)'}],
   mytopics: [{v: 'starred', l: '我的选题篮'}, {v: 'history', l: '🕒 创作记录'}],
-  studio: [{v: 'drafts', l: '短视频与多平台文案'}, {v: 'shotcraft', l: '🎬 视频分镜动效 (124)'}, {v: 'traffictags', l: '🏷️ 流量标签'}, {v: 'humanize', l: '去 AI 味'}, {v: 'templates', l: 'Aa 模板中心'}, {v: 'prompts', l: '❝ 提示词库'}],
+  studio: [{v: 'drafts', l: '短视频与多平台文案'}, {v: 'popost', l: '🔥 Popost 爆款复刻'}, {v: 'shotcraft', l: '🎬 视频分镜动效 (124)'}, {v: 'traffictags', l: '🏷️ 流量标签'}, {v: 'humanize', l: '去 AI 味'}, {v: 'templates', l: 'Aa 模板中心'}, {v: 'prompts', l: '❝ 提示词库'}],
   wechat: [{v: 'wechat', l: '公众号排版与直推'}],
   visuals: [{v: 'cards', l: '小红书多图贴图'}, {v: 'imgstudio', l: '🎨 AI 生图台'}, {v: 'prompts', l: '❝ 提示词画廊'}, {v: 'remix', l: '爆款贴图复刻'}, {v: 'assets', l: '📁 素材库'}, {v: 'visual', l: '网页抓配图'}],
-  publish: [{v: 'review', l: '视频矩阵审发'}, {v: 'shotcraft', l: '🎬 视频分镜动效 (124)'}, {v: 'warroom', l: '🌍 全球态势作战台'}],
+  publish: [{v: 'review', l: '视频矩阵审发'}, {v: 'muse', l: '🎬 Muse 影像专栏'}, {v: 'shotcraft', l: '🎬 视频分镜动效 (124)'}, {v: 'warroom', l: '🌍 全球态势作战台'}],
   bookmarks: [{v: 'bookmarks', l: '⭐ 个人收藏'}],
   settings: [{v: 'settings', l: '✨ 后端与模型设置'}, {v: 'accounts', l: '账号通道'}],
 };
@@ -5215,6 +5215,334 @@ async function renderShotcraft() {
   };
 }
 
+/* ---------------- 🎬 Muse 视频与提示词专栏（页内播放 + 持续抓取更新 + X 链接直收） ---------------- */
+async function renderMuse() {
+  const grp = S._museGrp || '';
+  const cat = S._museCat || '';
+  const q = S._museQ || '';
+  const sort = S._museSort || 'default';
+  const limit = S._museLimit || 36;
+  const data = await api('/api/muse?' + new URLSearchParams({group: grp, category: cat, q, sort}));
+  const allItems = data.items || [];
+  const items = allItems.slice(0, limit);
+  const cnt = data.counts || {all: 0, recent: 0, history: 0, synced: 0, starred: 0, with_video: 0};
+  const cats = data.categories || [];
+
+  $('#main').innerHTML = `<div class="page">
+    <div class="st-banner">
+      <div class="st-ban-left">
+        <div class="st-ban-title">
+          <h1>🎬 Muse 视频与提示词专栏 (${data.total})</h1>
+          <p>聚合高赞 Muse 影像灵感 + apimodels 205+ 条真实视频提示词，支持页内直接播放 MP4、13 大题材筛选、AI 换主体改写与持续抓取更新。</p>
+        </div>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button class="btn" id="msImport">＋ 粘贴 X 链接收录</button>
+        <button class="btn primary" id="msSync">🔄 抓取最新 Muse 案例</button>
+      </div>
+    </div>
+
+    <div class="st-tag-row" id="msGrps">
+      <div class="st-tag ${!grp ? 'active' : ''}" data-mg="">全部案例 <span>${cnt.all}</span></div>
+      <div class="st-tag ${grp === 'video' ? 'active' : ''}" data-mg="video">🎬 带成片视频 <span>${cnt.with_video || 0}</span></div>
+      <div class="st-tag ${grp === 'recent' ? 'active' : ''}" data-mg="recent">🔥 近期精选 <span>${cnt.recent}</span></div>
+      <div class="st-tag ${grp === 'history' ? 'active' : ''}" data-mg="history">🏛️ 经典归档 <span>${cnt.history}</span></div>
+      <div class="st-tag ${grp === 'synced' ? 'active' : ''}" data-mg="synced">✨ 同步词库 <span>${cnt.synced}</span></div>
+      <div class="st-tag ${grp === 'starred' ? 'active' : ''}" data-mg="starred">⭐ 已收藏 <span>${cnt.starred}</span></div>
+    </div>
+
+    ${cats.length ? `<div class="st-tag-row" id="msCats" style="margin-top:-4px">
+      <div class="st-tag ${!cat ? 'active' : ''}" data-mc="">全部题材</div>
+      ${cats.map(c => `<div class="st-tag ${cat === c.name ? 'active' : ''}" data-mc="${esc(c.name)}">${esc(c.name)} <span>${c.count}</span></div>`).join('')}
+    </div>` : ''}
+
+    <div class="st-filter-bar">
+      <input type="text" id="msQ" value="${esc(q)}" placeholder="搜索标题、作者、题材（男友POV/卡点/古风/舞蹈/自拍）或提示词原文…">
+      <span class="spacer"></span>
+      <div class="st-sorts" id="msSorts">
+        <span class="st-sort ${sort === 'default' ? 'active' : ''}" data-ms="default">默认排序</span>
+        <span class="st-sort ${sort === 'date' ? 'active' : ''}" data-ms="date">最新发布 ↓</span>
+        <span class="st-sort ${sort === 'likes' ? 'active' : ''}" data-ms="likes">点赞最高 ↓</span>
+      </div>
+    </div>
+
+    <div class="muse-grid" id="msGrid">
+      ${items.map((it, idx) => {
+        const clip = (it.clips || [])[0] || {};
+        const poster = clip.poster || it.poster || '';
+        const mp4 = ((clip.formats || [])[0] || {}).url || '';
+        const dur = clip.duration ? `${Number(clip.duration).toFixed(1)}s` : '';
+        const prompts = it.prompts || [];
+        const fullPrompt = prompts.map(pr => pr.text || '').filter(Boolean).join('\n\n') || it.summary || '';
+        return `<article class="muse-card" data-mid="${esc(it.id)}" data-midx="${idx}">
+          <div class="muse-stage" data-mplay="${esc(mp4)}" data-mposter="${esc(poster)}">
+            ${poster ? `<img loading="lazy" src="${esc(img(poster))}" alt="${esc(it.title)}">` : ''}
+            <span class="sc-badge-tl">${esc(it.kind || 'Muse 案例')}</span>
+            ${dur ? `<span class="sc-badge-tr">${esc(dur)}</span>` : ''}
+            ${mp4 ? `<div class="muse-play-btn" title="点击页内播放">▶</div>` : ''}
+          </div>
+          <div class="muse-body">
+            <div>
+              <div class="row" style="gap:6px;margin-bottom:5px">
+                <b style="font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.title)}</b>
+                <button class="btn sm ghost" data-mstar="${esc(it.id)}" title="收藏">${it.starred ? '★' : '☆'}</button>
+              </div>
+              <div class="row small muted" style="justify-content:flex-start;gap:10px;margin-bottom:8px;flex-wrap:wrap">
+                <span class="mono">${esc(it.author || '')}</span>
+                ${it.date ? `<span>${esc(it.date)}</span>` : ''}
+                ${it.likes ? `<span>♥ ${fnum(it.likes)}</span>` : ''}
+                ${it.bookmarks ? `<span>🔖 ${fnum(it.bookmarks)}</span>` : ''}
+              </div>
+              ${it.summary ? `<div class="small ink2" style="margin-bottom:8px;line-height:1.5">${esc(it.summary)}</div>` : ''}
+              ${fullPrompt ? `<div class="muse-prompt-pre" data-mdet="${idx}" title="点击查看完整提示词与换主体改写">${esc(fullPrompt)}</div>` : ''}
+            </div>
+            <div class="row" style="padding-top:9px;border-top:1px solid var(--border);gap:6px;flex-wrap:wrap">
+              <div class="row" style="gap:5px">
+                <button class="btn sm" data-copy="${esc(fullPrompt)}">📋 复制词</button>
+                <button class="btn sm ghost" data-mdet="${idx}">✨ 详情/改写</button>
+              </div>
+              <div class="row" style="gap:5px">
+                ${it.url ? `<a class="btn sm ghost" href="${esc(it.url)}" target="_blank" rel="noopener">原帖 ↗</a>` : ''}
+                <button class="btn sm primary" data-mwrite="${idx}">⚡ 写爆款</button>
+              </div>
+            </div>
+          </div>
+        </article>`;
+      }).join('') || '<div class="empty" style="grid-column:1/-1">暂无匹配的 Muse 案例，点右上角「🔄 抓取最新 Muse 案例」拉取</div>'}
+    </div>
+    ${allItems.length > limit ? `<div style="text-align:center;margin-top:18px"><button class="btn primary" id="msMore">加载更多（还有 ${allItems.length - limit} 条）</button></div>` : ''}
+  </div>`;
+
+  $$('#msGrps [data-mg]').forEach(el => el.onclick = () => { S._museGrp = el.dataset.mg; S._museLimit = 36; renderMuse(); });
+  $$('#msCats [data-mc]').forEach(el => el.onclick = () => { S._museCat = el.dataset.mc; S._museLimit = 36; renderMuse(); });
+  $$('#msSorts [data-ms]').forEach(el => el.onclick = () => { S._museSort = el.dataset.ms; renderMuse(); });
+  let tm; $('#msQ').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { S._museQ = e.target.value; S._museLimit = 36; renderMuse(); }, 220); };
+  if ($('#msMore')) $('#msMore').onclick = () => { S._museLimit = limit + 36; renderMuse(); };
+  $('#msSync').onclick = async () => {
+    const b = $('#msSync'); b.disabled = true; b.textContent = '🔄 抓取中…';
+    try { const r = await api('/api/muse/sync', {method: 'POST'}); toast(r.msg, 4500); renderMuse(); }
+    catch (e) { toast(e.message); b.disabled = false; b.textContent = '🔄 抓取最新 Muse 案例'; }
+  };
+  $('#msImport').onclick = () => {
+    openModal(`
+      <h3 style="margin:0 0 10px">🎬 粘贴 X 推文链接收录进 Muse 专栏</h3>
+      <p class="small muted" style="margin:0 0 12px">自动提取视频 MP4 直链、封面图、点赞数与提示词原文并永久保存。</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <input type="text" id="msUrlIn" placeholder="https://x.com/用户名/status/1234567890">
+        <div class="row" style="justify-content:flex-end;gap:8px">
+          <button class="btn" onclick="closeModal()">取消</button>
+          <button class="btn primary" id="msUrlGo">解析并收录</button>
+        </div>
+      </div>
+    `);
+    $('#msUrlGo').onclick = async () => {
+      const u = $('#msUrlIn').value.trim(); if (!u) return toast('请粘贴链接');
+      const b = $('#msUrlGo'); b.disabled = true; b.textContent = '解析中…';
+      try {
+        await api('/api/muse/import', {method: 'POST', body: {url: u}});
+        closeModal(); toast('已成功收录进 Muse 专栏！'); renderMuse();
+      } catch (e) { toast(e.message); b.disabled = false; b.textContent = '解析并收录'; }
+    };
+  };
+  $('#msGrid').onclick = async e => {
+    const playEl = e.target.closest('[data-mplay]');
+    if (playEl && playEl.dataset.mplay && !playEl.querySelector('video')) {
+      const mp4 = playEl.dataset.mplay;
+      const poster = playEl.dataset.mposter;
+      playEl.innerHTML = `<video src="${esc(mp4)}" ${poster ? `poster="${esc(img(poster))}"` : ''} controls autoplay loop playsinline></video>`;
+      return;
+    }
+    const stBtn = e.target.closest('[data-mstar]');
+    if (stBtn) { await api(`/api/muse/${encodeURIComponent(stBtn.dataset.mstar)}/star`, {method: 'POST'}); return renderMuse(); }
+    const detBtn = e.target.closest('[data-mdet]');
+    if (detBtn) {
+      const it = items[+detBtn.dataset.mdet]; if (!it) return;
+      const clip = (it.clips || [])[0] || {};
+      const mp4 = ((clip.formats || [])[0] || {}).url || '';
+      const fullPrompt = (it.prompts || []).map(pr => pr.text || '').filter(Boolean).join('\n\n') || it.summary || '';
+      openModal(`
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="row">
+            <h3 style="margin:0">${esc(it.title)}</h3>
+            <span class="badge">${esc(it.author || '')} · ♥ ${fnum(it.likes || 0)}</span>
+          </div>
+          ${mp4 ? `<video src="${esc(mp4)}" controls autoplay loop playsinline style="width:100%;max-height:360px;border-radius:12px;background:#000"></video>` : ''}
+          ${(it.notes || []).length ? `<div class="small muted">💡 ${(it.notes || []).map(esc).join(' · ')}</div>` : ''}
+          <div>
+            <div class="row" style="margin-bottom:6px"><b class="small">完整提示词原文</b><button class="btn sm" data-copy="${esc(fullPrompt)}">📋 复制全文</button></div>
+            <div class="yoo-prompt-box" style="max-height:220px">${esc(fullPrompt)}</div>
+          </div>
+          <div class="pr-remix-box" style="margin-top:0">
+            <div class="row" style="gap:6px">
+              <input type="text" id="msRemixIn" placeholder="输入换主体/改场景要求（如：把人物换成宇航员在火星漫步）…" style="flex:1">
+              <button class="btn sm primary" id="msRemixGo">✨ AI 换主体改写</button>
+            </div>
+            <div id="msRemixOut"></div>
+          </div>
+        </div>
+      `);
+      $('#msRemixGo').onclick = async () => {
+        const inst = $('#msRemixIn').value.trim(); if (!inst) return toast('请输入改写要求');
+        const b = $('#msRemixGo'); b.disabled = true; b.textContent = '改写中…';
+        try {
+          const r = await api('/api/prompts/remix', {method: 'POST', body: {prompt: fullPrompt, instruction: inst}});
+          $('#msRemixOut').innerHTML = `<div style="margin-top:6px"><div class="row" style="margin-bottom:5px"><b class="small" style="color:var(--accent-ink)">✨ 改写后提示词</b><button class="btn sm" data-copy="${esc(r.output)}">📋 复制新词</button></div><div class="yoo-prompt-box" style="max-height:160px">${esc(r.output)}</div></div>`;
+        } catch (err) { toast(err.message); }
+        b.disabled = false; b.textContent = '✨ AI 换主体改写';
+      };
+      return;
+    }
+    const wrBtn = e.target.closest('[data-mwrite]');
+    if (wrBtn) {
+      const it = items[+wrBtn.dataset.mwrite]; if (!it) return;
+      wrBtn.disabled = true; wrBtn.textContent = '生成中…';
+      try {
+        const fullPrompt = (it.prompts || []).map(pr => pr.text || '').filter(Boolean).join('\n') || it.summary || '';
+        const topic = `拆解爆火 Muse 视频案例「${it.title}」（作者 ${it.author}，点赞 ${it.likes}，看点：${it.summary}；附提示词要点：${fullPrompt.slice(0, 600)}）`;
+        const r = await api('/api/publish_pack', {method: 'POST', body: {topic}});
+        toast('已生成 Muse 爆款拆解发布包并进入 8 步流水线！');
+        S.art = {mode: 'edit', curId: r.article.id, plat: 'xhs', monthOffset: 0};
+        goView('drafts');
+      } catch (err) { toast(err.message); wrBtn.disabled = false; wrBtn.textContent = '⚡ 写爆款'; }
+    }
+  };
+}
+
+/* ---------------- 🔥 Popost 爆款复刻工坊（14 社媒链接复刻 + 199 套中文模板） ---------------- */
+const POPOST_PLATS = ['Instagram', 'TikTok', 'YouTube', 'X', 'Threads', 'LinkedIn', 'Reddit', 'Lemon8', '小红书', '抖音', '微信', '微博', 'B站', '快手'];
+const POPOST_PM = {
+  tiktok: {l: '🎵 TikTok', bg: '#111827'},
+  instagram: {l: '📸 Instagram', bg: '#db2777'},
+  xiaohongshu: {l: '📕 小红书', bg: '#ef4444'},
+};
+async function renderPopost() {
+  const pf = S._ppPlat || '';
+  const q = S._ppQ || '';
+  const limit = S._ppLimit || 36;
+  const selTpl = S._ppSelTpl || '';
+  const data = await api('/api/popost/templates?' + new URLSearchParams({platform: pf, q}));
+  const allItems = data.items || [];
+  const shown = allItems.slice(0, limit);
+  const plats = data.platforms || [];
+
+  $('#main').innerHTML = `<div class="page">
+    <div class="st-banner">
+      <div class="st-ban-left">
+        <div class="st-ban-title">
+          <h1>🔥 Popost 爆款复刻工坊 (${data.total} 套模板)</h1>
+          <p>粘贴全球 14 平台爆款视频/图文链接一键复刻，已本地安装 <code>popost v4.6.28</code> CLI + Agent Skill 与全部中文模板蓝图。</p>
+        </div>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <span class="badge ok">${data.installed ? '✓ Popost CLI + Skill 已就绪' : '需安装 popost'}</span>
+        <a class="btn ghost" href="https://popost.ai" target="_blank" rel="noopener">Popost 网页版 ↗</a>
+        <a class="btn ghost" href="https://github.com/PopostAI/popost" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </div>
+
+    <!-- 14 平台粘贴链接复刻工作台 -->
+    <div class="panel" style="margin-bottom:16px">
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">
+        <b style="font-size:15px">⚡ 粘贴爆款链接 → 替换主题一键复刻</b>
+        <div class="row" style="gap:5px;flex-wrap:wrap">
+          ${POPOST_PLATS.map(p => `<span class="acc-cat-chip" style="font-size:11px;padding:1px 7px">${p}</span>`).join('')}
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center" class="pp-form">
+        <input type="text" id="ppUrl" value="${esc(S._ppUrl || '')}" placeholder="粘贴任意社媒爆款视频/图文链接（INS / TikTok / 小红书 / 抖音 / X / B站…）">
+        <input type="text" id="ppTopic" value="${esc(S._ppTopic || '')}" placeholder="要替换成的新主题/产品卖点（选填，如：我的独立 AI 工具）">
+        <button class="btn primary" id="ppGo">⚡ 一键复刻出稿</button>
+      </div>
+      ${selTpl ? `<div class="row small" style="margin-top:8px;justify-content:flex-start;gap:8px">
+        <span class="badge ok">已挂载模板：${esc(selTpl)}</span>
+        <button class="btn sm ghost" id="ppClrTpl">取消挂载</button>
+      </div>` : ''}
+    </div>
+
+    <!-- 199 套内置中文爆款模板库 -->
+    <div class="st-tag-row" id="ppPlats">
+      <div class="st-tag ${!pf ? 'active' : ''}" data-pp="">全部模板 <span>${data.total}</span></div>
+      ${plats.map(p => {
+        const pm = POPOST_PM[p.id] || {l: p.id};
+        return `<div class="st-tag ${pf === p.id ? 'active' : ''}" data-pp="${esc(p.id)}">${pm.l} <span>${p.count}</span></div>`;
+      }).join('')}
+    </div>
+
+    <div class="st-filter-bar">
+      <input type="text" id="ppQ" value="${esc(q)}" placeholder="搜索模板名、场景（观点解读 / 对比评测 / 教程清单 / 产品种草 / 穿搭…）">
+      <span class="spacer"></span>
+      <span class="small muted">命中 ${allItems.length} 套模板 · 点击「套用复刻」自动挂入上方工作台</span>
+    </div>
+
+    <div class="tt-grid" id="ppGrid">
+      ${shown.map(t => {
+        const pm = POPOST_PM[t.platform] || {l: t.platform, bg: '#4f46e5'};
+        const isSel = selTpl === t.id;
+        return `<article class="tt-card spot ${isSel ? 'picked' : ''}" data-ppid="${esc(t.id)}">
+          <div>
+            <div class="row" style="margin-bottom:8px;gap:6px">
+              <span class="tt-plat" style="background:${pm.bg}">${pm.l}</span>
+              <span class="small muted mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px">${esc(t.id)}</span>
+            </div>
+            <b style="font-size:15px;display:block;margin-bottom:6px">${esc(t.name)}</b>
+            ${t.summary ? `<p class="tt-desc" style="margin-bottom:8px;color:var(--ink2)">${esc(t.summary)}</p>` : ''}
+            ${t.use_when ? `<div class="small muted" style="margin-bottom:8px">🎯 适用：${esc(t.use_when)}</div>` : ''}
+            ${(t.goals || []).length ? `<div class="row" style="justify-content:flex-start;gap:5px;flex-wrap:wrap">${t.goals.map(g => `<span class="acc-cat-chip" style="font-size:11px;padding:1px 7px">#${esc(g)}</span>`).join('')}</div>` : ''}
+          </div>
+          <div class="row" style="padding-top:10px;border-top:1px solid var(--border);gap:6px">
+            <button class="btn sm ghost" data-ppview="${esc(t.id)}">📖 看蓝图</button>
+            <button class="btn sm ${isSel ? '' : 'primary'}" data-ppuse="${esc(t.id)}">${isSel ? '✓ 已挂载' : '⚡ 套用此模板'}</button>
+          </div>
+        </article>`;
+      }).join('') || '<div class="empty" style="grid-column:1/-1">没有匹配的模板</div>'}
+    </div>
+    ${allItems.length > limit ? `<div style="text-align:center;margin-top:18px"><button class="btn primary" id="ppMore">加载更多（还有 ${allItems.length - limit} 套）</button></div>` : ''}
+  </div>`;
+
+  $$('#ppPlats [data-pp]').forEach(el => el.onclick = () => { S._ppPlat = el.dataset.pp; S._ppLimit = 36; renderPopost(); });
+  let tm; $('#ppQ').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { S._ppQ = e.target.value; S._ppLimit = 36; renderPopost(); }, 220); };
+  if ($('#ppMore')) $('#ppMore').onclick = () => { S._ppLimit = limit + 36; renderPopost(); };
+  if ($('#ppClrTpl')) $('#ppClrTpl').onclick = () => { S._ppSelTpl = ''; renderPopost(); };
+  $('#ppGo').onclick = async () => {
+    const url = $('#ppUrl').value.trim();
+    const topic = $('#ppTopic').value.trim();
+    S._ppUrl = url; S._ppTopic = topic;
+    if (!url && !topic && !S._ppSelTpl) return toast('请先粘贴爆款链接、输入新主题或选择一个模板');
+    const b = $('#ppGo'); b.disabled = true; b.textContent = '复刻生成中…';
+    try {
+      const r = await api('/api/popost/remake', {method: 'POST', body: {url, topic, template_id: S._ppSelTpl || ''}});
+      toast('已生成 Popost 爆款复刻发布包，进入 8 步流水线！');
+      S.art = {mode: 'edit', curId: r.article.id, plat: 'xhs', monthOffset: 0};
+      goView('drafts');
+    } catch (e) { toast(e.message); b.disabled = false; b.textContent = '⚡ 一键复刻出稿'; }
+  };
+  $('#ppGrid').onclick = async e => {
+    const vw = e.target.closest('[data-ppview]');
+    if (vw) {
+      const tid = vw.dataset.ppview;
+      openModal(`<div class="small muted">正在加载模板蓝图 ${esc(tid)}…</div>`);
+      const d = await api(`/api/popost/templates/${encodeURIComponent(tid)}`);
+      openModal(`
+        <div class="row" style="margin-bottom:10px"><h3 style="margin:0">${esc(tid)}</h3><button class="btn sm" data-copy="${esc(d.content)}">📋 复制蓝图</button></div>
+        <div class="yoo-prompt-box" style="max-height:420px">${esc(d.content)}</div>
+        <div class="row" style="justify-content:flex-end;gap:8px;margin-top:12px">
+          <button class="btn primary" id="ppModUse">⚡ 挂载此模板去复刻</button>
+          <button class="btn" onclick="closeModal()">关闭</button>
+        </div>
+      `);
+      $('#ppModUse').onclick = () => { S._ppSelTpl = tid; closeModal(); renderPopost(); window.scrollTo({top: 0, behavior: 'smooth'}); };
+      return;
+    }
+    const use = e.target.closest('[data-ppuse]');
+    if (use) {
+      S._ppSelTpl = use.dataset.ppuse;
+      toast(`已挂载模板 ${S._ppSelTpl}，上方输入主题或链接即可一键复刻！`);
+      renderPopost();
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    }
+  };
+}
+
 if ($('#topEnginePill')) $('#topEnginePill').onclick = () => goView('settings');
 
 /* ---------------- Router & Flagship Interactions ---------------- */
@@ -5226,6 +5554,8 @@ async function render() {
   const v = S.view;
   try {
     if (v === 'super') return await renderSuperTopics();
+    if (v === 'muse') return await renderMuse();
+    if (v === 'popost') return await renderPopost();
     if (v === 'skills') return await renderSkills();
     if (v === 'traffictags') return await renderTrafficTags();
     if (v === 'tgbox') return await renderTgbox();
@@ -5291,7 +5621,9 @@ const CMDK_VIEWS = [
   {grp: '核心空间', label: '✈️ TG 频道与机器人专栏 (TGbox 电报导航)', kw: 'tgbox telegram tg 频道 群组 机器人 电报', run: () => goView('tgbox')},
   {grp: '创作与生图', label: '🎬 视频分镜动效专栏 (Video ShotCraft 124卡/150动效)', kw: 'shotcraft video fenjing 视频 分镜 动效 remotion', run: () => goView('shotcraft')},
   {grp: '核心空间', label: '⊞ 超爆选题 (3200+ 全渠道图文选题库)', kw: 'super chaobao 超爆选题 爆款', run: () => goView('super')},
+  {grp: '核心空间', label: '🎬 Muse 视频与提示词专栏 (可播放 MP4 + 持续抓取)', kw: 'muse shipin 视频 提示词 影像 灵感', run: () => goView('muse')},
   {grp: '核心空间', label: '✨ 超棒视频与爆款拆解', kw: 'deconstruct chaijie 视频拆解 爆款拆解', run: () => goView('deconstruct')},
+  {grp: '核心空间', label: '🔥 Popost 爆款复刻工坊 (14 社媒链接复刻 + 199 模板)', kw: 'popost fuke 爆款复刻 tiktok instagram xiaohongshu 模板', run: () => goView('popost')},
   {grp: '核心空间', label: '🔖 我的选题篮', kw: 'starred mytopics 我的选题 收藏', run: () => goView('starred')},
   {grp: '核心空间', label: '数据总览工作台', kw: 'today home 首页 工作台 总览', run: () => goView('today')},
   {grp: '核心空间', label: '羊毛雷达', kw: 'deals yangmao free 羊毛', run: () => goView('deals')},

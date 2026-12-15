@@ -1874,3 +1874,252 @@ def list_tgbox(kind: str = "", q: str = "") -> dict:
         "synced_at": cached.get("synced_at") or 0,
         "items": rows,
     }
+
+
+# ------------------------------------------------------------------ 🎬 Muse 视频与提示词专栏（内置精选 + 持续抓取更新 + X 链接直收）
+def _load_muse_all() -> tuple[list[dict], set[str], float]:
+    base_path = config.DATA / "muse_videos.json"
+    base_items: list[dict] = []
+    if base_path.exists():
+        try:
+            base_items = json.loads(base_path.read_text("utf-8"))
+        except Exception:
+            base_items = []
+    extra_cache = db.kv_get("muse_extra_cache") or {}
+    extra_items: list[dict] = extra_cache.get("items") or []
+    synced_at: float = float(extra_cache.get("synced_at") or 0)
+    starred: set[str] = set(db.kv_get("muse_starred_ids") or [])
+
+    seen: set[str] = set()
+    merged: list[dict] = []
+    # 新抓取/用户手动导入的排在前面，内置 21 条高赞案例紧随其后
+    for it in extra_items + base_items:
+        mid = str(it.get("id") or it.get("url") or "")
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        row = dict(it)
+        row["id"] = mid
+        row["starred"] = mid in starred
+        merged.append(row)
+    return merged, starred, synced_at
+
+
+def list_muse(group: str = "", category: str = "", q: str = "", sort: str = "default") -> dict:
+    items, starred, synced_at = _load_muse_all()
+    counts = {
+        "all": len(items),
+        "recent": sum(1 for x in items if x.get("group") == "recent"),
+        "history": sum(1 for x in items if x.get("group") == "history"),
+        "synced": sum(1 for x in items if x.get("group") == "synced"),
+        "starred": sum(1 for x in items if x.get("starred")),
+        "with_video": sum(1 for x in items if (x.get("clips") or [])),
+    }
+    cat_map: dict[str, int] = {}
+    for x in items:
+        c = (x.get("category") or "").strip()
+        if c:
+            cat_map[c] = cat_map.get(c, 0) + 1
+    rows = list(items)
+    if group == "starred":
+        rows = [x for x in rows if x.get("starred")]
+    elif group == "video":
+        rows = [x for x in rows if (x.get("clips") or [])]
+    elif group:
+        rows = [x for x in rows if x.get("group") == group]
+    if category:
+        rows = [x for x in rows if (x.get("category") or "") == category]
+    if q.strip():
+        ql = q.strip().lower()
+        rows = [
+            x for x in rows
+            if ql in (x.get("title") or "").lower()
+            or ql in (x.get("author") or "").lower()
+            or ql in (x.get("category") or "").lower()
+            or ql in (x.get("summary") or "").lower()
+            or any(ql in (pr.get("text") or "").lower() for pr in (x.get("prompts") or []))
+        ]
+    if sort == "likes":
+        rows.sort(key=lambda x: -(int(x.get("likes") or 0)))
+    elif sort == "bookmarks":
+        rows.sort(key=lambda x: -(int(x.get("bookmarks") or 0)))
+    elif sort == "date":
+        rows.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
+    return {
+        "total": len(items),
+        "counts": counts,
+        "categories": [{"name": k, "count": v} for k, v in sorted(cat_map.items(), key=lambda kv: -kv[1])],
+        "synced_at": synced_at,
+        "items": rows,
+    }
+
+
+def toggle_muse_star(mid: str) -> dict:
+    starred = set(db.kv_get("muse_starred_ids") or [])
+    if mid in starred:
+        starred.remove(mid)
+        now_st = False
+    else:
+        starred.add(mid)
+        now_st = True
+    db.kv_set("muse_starred_ids", list(starred))
+    return {"ok": True, "starred": now_st}
+
+
+async def _hydrate_x_muse_tweet(cl: httpx.AsyncClient, tweet_url: str, fallback_title: str = "", fallback_desc: str = "") -> dict | None:
+    """通过公开 fxtwitter API 拉取任意 X/Twitter Muse 视频推文的 MP4 直链、封面、正文提示词与点赞数。"""
+    m = re.search(r"(?:x\.com|twitter\.com)/([^/\s]+)/status/(\d+)", tweet_url)
+    if not m:
+        return None
+    user, tid = m.group(1), m.group(2)
+    try:
+        r = await cl.get(f"https://api.fxtwitter.com/{user}/status/{tid}")
+        if r.status_code != 200:
+            return None
+        tw = (r.json() or {}).get("tweet") or {}
+    except Exception:
+        return None
+    if not tw:
+        return None
+
+    media = tw.get("media") or {}
+    clips: list[dict] = []
+    for v in (media.get("videos") or []):
+        vurl = v.get("url") or ""
+        if not vurl:
+            continue
+        clips.append({
+            "id": str(v.get("id") or tid),
+            "poster": v.get("thumbnail_url") or "",
+            "w": int(v.get("width") or 720),
+            "h": int(v.get("height") or 1280),
+            "duration": float(v.get("duration") or 0),
+            "formats": [{"url": vurl, "w": int(v.get("width") or 720), "h": int(v.get("height") or 1280), "bitrate": 0}],
+        })
+    photos = media.get("photos") or []
+    poster = (clips[0]["poster"] if clips else "") or (photos[0].get("url", "") if photos else "")
+    text = (tw.get("text") or "").strip()
+    author_obj = tw.get("author") or {}
+    screen_name = author_obj.get("screen_name") or user
+    created_at = str(tw.get("created_at") or "")[:10]
+    title = (fallback_title or text.split("\n")[0] or f"Muse 案例 @{screen_name}").strip()[:60]
+    return {
+        "id": tid,
+        "group": "synced",
+        "rank": 0,
+        "title": title,
+        "author": f"@{screen_name}",
+        "date": created_at,
+        "likes": int(tw.get("likes") or 0),
+        "bookmarks": int(tw.get("bookmarks") or 0),
+        "url": f"https://x.com/{screen_name}/status/{tid}",
+        "kind": "自动抓取 · 视频案例" if clips else "自动抓取 · 图文案例",
+        "summary": (fallback_desc or text)[:160],
+        "notes": [],
+        "prompts": [{"label": "推文原文 / 提示词", "url": f"https://x.com/{screen_name}/status/{tid}", "text": text or fallback_desc}],
+        "clips": clips,
+        "poster": poster,
+    }
+
+
+async def import_muse_url(url: str) -> dict:
+    """手动粘贴任意 X/Twitter Muse 推文链接，立即拉取视频与提示词收入 Muse 专栏。"""
+    kw: dict = {"timeout": 15.0, "trust_env": False, "follow_redirects": True, "headers": {"User-Agent": config.UA}}
+    if config.active_proxy():
+        kw["proxy"] = config.active_proxy()
+    async with httpx.AsyncClient(**kw) as cl:
+        item = await _hydrate_x_muse_tweet(cl, url)
+    if not item:
+        raise ValueError("未能解析该 X 推文链接，请确认链接格式为 https://x.com/用户名/status/推文ID")
+    cache = db.kv_get("muse_extra_cache") or {}
+    extra: list[dict] = [x for x in (cache.get("items") or []) if str(x.get("id")) != item["id"]]
+    extra.insert(0, item)
+    db.kv_set("muse_extra_cache", {"items": extra, "synced_at": time.time()})
+    return {"ok": True, "item": item}
+
+
+async def sync_muse_cases() -> dict:
+    """持续抓取更新 Muse 专栏：同步 apimodels/muse-video-prompts (205+ 条带成片视频与全文提示词) + 本地 Muse X 推文。"""
+    existing, _, _ = _load_muse_all()
+    seen_ids: set[str] = set()
+    seen_urls: set[str] = set()
+    for x in existing:
+        if x.get("id"):
+            seen_ids.add(str(x["id"]))
+        if x.get("url"):
+            seen_urls.add(str(x["url"]).split("?")[0].rstrip("/"))
+    cache = db.kv_get("muse_extra_cache") or {}
+    extra: list[dict] = list(cache.get("items") or [])
+    added = 0
+
+    kw: dict = {"timeout": 22.0, "trust_env": False, "follow_redirects": True, "headers": {"User-Agent": config.UA}}
+    if config.active_proxy():
+        kw["proxy"] = config.active_proxy()
+
+    async with httpx.AsyncClient(**kw) as cl:
+        # 1) 核心持续更新源：apimodels/muse-video-prompts/main/data/prompts.json（205+ 条逐字提示词 + MP4 视频）
+        try:
+            r = await cl.get("https://raw.githubusercontent.com/apimodels/muse-video-prompts/main/data/prompts.json")
+            if r.status_code == 200:
+                arr = r.json()
+                if isinstance(arr, list):
+                    for row in arr:
+                        if not isinstance(row, dict):
+                            continue
+                        purl = str(row.get("url") or "").split("?")[0].rstrip("/")
+                        m_tid = re.search(r"/status/(\d+)", purl)
+                        tid = m_tid.group(1) if m_tid else str(row.get("id") or "")
+                        if not tid or tid in seen_ids or (purl and purl in seen_urls):
+                            continue
+                        seen_ids.add(tid)
+                        if purl:
+                            seen_urls.add(purl)
+                        vurl = str(row.get("video_url") or "").strip()
+                        poster = str(row.get("poster_url") or "").strip()
+                        clips = []
+                        if vurl:
+                            clips.append({
+                                "id": tid,
+                                "poster": poster,
+                                "w": 720,
+                                "h": 1280,
+                                "duration": float(row.get("seconds") or 0),
+                                "formats": [{"url": vurl, "w": 720, "h": 1280, "bitrate": 0}],
+                            })
+                        cat_zh = str(row.get("category_zh") or row.get("category_en") or "Muse 视频").strip()
+                        title = str(row.get("title_zh") or row.get("title_en") or tid).strip()
+                        txt = str(row.get("text") or "").strip()
+                        notes = []
+                        if row.get("aspect"):
+                            notes.append(f"画幅 {row['aspect']}")
+                        if row.get("seconds"):
+                            notes.append(f"时长 {row['seconds']}s")
+                        if row.get("needs_reference"):
+                            notes.append("需参考图")
+                        if row.get("usage_note"):
+                            notes.append(str(row["usage_note"])[:80])
+                        extra.append({
+                            "id": tid,
+                            "group": "synced",
+                            "category": cat_zh,
+                            "rank": 0,
+                            "title": title[:80],
+                            "author": str(row.get("author") or ""),
+                            "date": str(row.get("date") or ""),
+                            "likes": 0,
+                            "bookmarks": 0,
+                            "url": purl,
+                            "kind": cat_zh,
+                            "summary": (str(row.get("usage_note") or "") or txt)[:140],
+                            "notes": notes,
+                            "prompts": [{"label": "提示词全文", "url": purl, "text": txt}],
+                            "clips": clips,
+                            "poster": poster,
+                        })
+                        added += 1
+        except Exception:
+            pass
+
+    db.kv_set("muse_extra_cache", {"items": extra, "synced_at": time.time()})
+    total = len(_load_muse_all()[0])
+    return {"ok": True, "added": added, "total": total, "msg": f"Muse 专栏同步完成：新增 {added} 条视频提示词（当前共 {total} 条）"}

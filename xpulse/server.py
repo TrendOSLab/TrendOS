@@ -2026,6 +2026,26 @@ async def api_article_polish_and_cover(aid: int, body: dict = Body(default={})):
 # ------------------------------------------------------------------ 个人收藏外链导航 (SQLite kv 持久化)
 _DEFAULT_BOOKMARKS = [
     {
+        "id": "bm-popost",
+        "title": "Popost · 10+ 社媒爆款视频/图文复刻",
+        "url": "https://github.com/PopostAI/popost",
+        "desc": "开源爆款复刻工具，粘贴 INS/TikTok/YouTube/X/小红书/抖音/B站等 14 平台链接复刻视频与图文，内置 200+ 模板。",
+        "highlights": ["14 平台复刻", "200+ 模板", "已集成工作台"],
+        "tag": "AI 工具",
+        "ico": "🔥",
+        "color": "#ef4444",
+    },
+    {
+        "id": "bm-ai-video-guide",
+        "title": "AI 视频运镜指南 · ai-camera-director",
+        "url": "https://github.com/lonely-dance-lab/ai-video-guide",
+        "desc": "@Lonely__MH 开源的 AI 视频运镜保姆级教程与 Skill，含 7 大提示词模板与 22 种运镜字典。",
+        "highlights": ["运镜字典", "开源 Skill", "已收入提示词库"],
+        "tag": "美学提示词",
+        "ico": "🎥",
+        "color": "#d97706",
+    },
+    {
         "id": "bm-forma-3d",
         "title": "Forma · 1.2MB Rust 极速 3D 建模 MCP",
         "url": "https://github.com/wrong-nebula/forma",
@@ -2495,6 +2515,141 @@ async def api_bootstrap():
         _run("tgbox", creator_hub.sync_tgbox()),
     )
     return {"ok": True, "results": results, "msg": "公开数据初始化完成！提示词、Skill 榜、流量标签与 TG 频道已全部就绪"}
+
+
+# ------------------------------------------------------------------ 🔥 Popost 14 平台爆款复刻 + 199 套内置中文模板库
+_POPOST_TPL_CACHE: list[dict] | None = None
+
+
+def _load_popost_templates() -> list[dict]:
+    global _POPOST_TPL_CACHE
+    if _POPOST_TPL_CACHE is not None:
+        return _POPOST_TPL_CACHE
+    idx_path = config.ROOT / "node_modules" / "popost" / "templates" / "community" / "index.json"
+    if not idx_path.exists():
+        return []
+    raw = json.loads(idx_path.read_text("utf-8"))
+    out: list[dict] = []
+    for t in (raw.get("templates") or []):
+        zh = ((t.get("copy") or {}).get("zh") or {})
+        en = ((t.get("copy") or {}).get("en") or {})
+        goals = ((t.get("match") or {}).get("goals") or [])[:4]
+        out.append({
+            "id": t.get("id") or "",
+            "platform": (t.get("platform") or "general").lower(),
+            "name": zh.get("name") or en.get("name") or t.get("id") or "",
+            "summary": zh.get("summary") or en.get("summary") or "",
+            "use_when": zh.get("useWhen") or en.get("useWhen") or "",
+            "instructions": zh.get("instructions") or en.get("instructions") or "",
+            "output": zh.get("output") or en.get("output") or "",
+            "goals": goals,
+        })
+    _POPOST_TPL_CACHE = out
+    return out
+
+
+@app.get("/api/popost/templates")
+def api_popost_templates(platform: str = "", q: str = ""):
+    all_t = _load_popost_templates()
+    plat_counts: dict[str, int] = {}
+    for x in all_t:
+        p = x["platform"]
+        plat_counts[p] = plat_counts.get(p, 0) + 1
+    rows = list(all_t)
+    if platform:
+        rows = [x for x in rows if x["platform"] == platform]
+    if q.strip():
+        ql = q.strip().lower()
+        rows = [
+            x for x in rows
+            if ql in x["name"].lower()
+            or ql in x["summary"].lower()
+            or ql in x["use_when"].lower()
+            or ql in x["id"].lower()
+            or any(ql in str(g).lower() for g in x["goals"])
+        ]
+    cli_ok = (config.ROOT / "node_modules" / ".bin" / "popost").exists()
+    return {
+        "installed": cli_ok,
+        "total": len(all_t),
+        "platforms": [{"id": k, "count": v} for k, v in sorted(plat_counts.items(), key=lambda kv: -kv[1])],
+        "items": rows,
+    }
+
+
+@app.get("/api/popost/templates/{tid}")
+def api_popost_template_detail(tid: str):
+    if "/" in tid or ".." in tid:
+        raise HTTPException(400, "invalid template id")
+    base = config.ROOT / "node_modules" / "popost" / "templates" / "community" / tid
+    md_path = base / "TEMPLATE.md"
+    if not md_path.exists():
+        md_path = base / "SKILL.md"
+    content = md_path.read_text("utf-8", errors="ignore")[:8000] if md_path.exists() else "未找到该模板详情文件"
+    return {"id": tid, "content": content}
+
+
+@app.post("/api/popost/remake")
+async def api_popost_remake(body: dict = Body(...)):
+    """粘贴全球 14 平台社媒链接或选用 Popost 模板，一键复刻爆款视频/图文脚本并送入 8 步流水线。"""
+    url = (body.get("url") or "").strip()
+    new_topic = (body.get("topic") or "").strip()
+    tpl_id = (body.get("template_id") or "").strip()
+    if not url and not new_topic and not tpl_id:
+        raise HTTPException(400, "请粘贴爆款链接或输入新主题 / 选择模板")
+
+    ctx_parts: list[str] = []
+    if url:
+        try:
+            rd = await reader.fetch_clean_markdown(url)
+            if rd.get("markdown"):
+                ctx_parts.append(f"【参考爆款链接内容 ({url})】\n{rd['markdown'][:2500]}")
+        except Exception:
+            ctx_parts.append(f"【参考爆款链接】{url}")
+    tpl_name = ""
+    if tpl_id and "/" not in tpl_id and ".." not in tpl_id:
+        md_path = config.ROOT / "node_modules" / "popost" / "templates" / "community" / tpl_id / "TEMPLATE.md"
+        if md_path.exists():
+            ctx_parts.append(f"【Popost 爆款模板结构 ({tpl_id})】\n{md_path.read_text('utf-8', errors='ignore')[:2000]}")
+        for t in _load_popost_templates():
+            if t["id"] == tpl_id:
+                tpl_name = t["name"]
+                break
+
+    topic_line = new_topic or (f"按 Popost 模板「{tpl_name}」复刻爆款" if tpl_name else f"复刻社媒爆款链接：{url}")
+    if tpl_name and new_topic:
+        topic_line = f"按 Popost 模板「{tpl_name}」复刻：{new_topic}"
+    return await api_publish_pack({"topic": topic_line, "context": "\n\n".join(ctx_parts)})
+
+
+# ------------------------------------------------------------------ 🎬 Muse 视频与提示词专栏
+@app.get("/api/muse")
+def api_muse_list(group: str = "", category: str = "", q: str = "", sort: str = "default"):
+    return creator_hub.list_muse(group=group, category=category, q=q, sort=sort)
+
+
+@app.post("/api/muse/sync")
+async def api_muse_sync():
+    try:
+        return await creator_hub.sync_muse_cases()
+    except Exception as e:
+        raise HTTPException(500, f"同步失败：{e}")
+
+
+@app.post("/api/muse/import")
+async def api_muse_import(body: dict = Body(...)):
+    url = (body.get("url") or "").strip()
+    if not url:
+        raise HTTPException(400, "请粘贴 X 推文链接")
+    try:
+        return await creator_hub.import_muse_url(url)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/muse/{mid}/star")
+def api_muse_star(mid: str):
+    return creator_hub.toggle_muse_star(mid)
 
 
 # ------------------------------------------------------------------ 🎬 视频分镜动效专栏 (Video ShotCraft · 124 卡 / 150 预览)
